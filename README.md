@@ -7,16 +7,15 @@ Built for both humans and AI agents. When you pipe the output, the CLI changes t
 ```
 $ isagentready scan example.com
 
-  A+  example.com  98/100
+  A   example.com  96/100
   Scanned in 1.7s
 
   Categories
 
-  ███████████████ 100%  AI Content Discovery (30% weight)
-  █████████████░░  89%  AI Search Signals (20% weight)
-  ███████████████ 100%  Content & Semantics (20% weight)
-  ███████████████ 100%  Agent Protocols (15% weight)
-  ███████████████ 100%  Security & Trust (15% weight)
+  ███████████████ 100%  Access and discovery (35% weight)
+  ██████████████░  93%  Readable content (35% weight)
+  ███████████████ 100%  Interaction (15% weight)
+  ███████████████ 100%  Agent interfaces (15% weight)
 ```
 
 ## Install
@@ -255,15 +254,14 @@ The package includes `CONTEXT.md`. This file tells AI agents the CLI conventions
 
 ## What it checks
 
-The scanner uses a versioned set of checkpoints. It puts each checkpoint in one stage of the [agentready.org](https://www.agentready.org/) spec: Find, Read or Act. Run `isagentready checkpoints` for the live list, and `isagentready methodology --scoring` for the current category weights.
+The scanner uses a versioned set of checkpoints. Under methodology `2027-01`, an access gate runs first, followed by four headline categories (Agent interfaces applies only when an API or MCP interface is advertised). Additional checkpoints report emerging bonus adoption, experimental protocols, web security hygiene, and AI usage preferences without affecting the headline score. Run `isagentready checkpoints` for the live list, and `isagentready methodology --scoring` for the current category weights.
 
-| Category | Examples |
-|---|---|
-| AI Content Discovery | robots.txt, AI crawlers, sitemap, llms.txt, meta robots |
-| AI Search Signals | JSON-LD, Schema.org, entity linking, FAQPage, author attribution |
-| Content & Semantics | SSR, heading hierarchy, semantic HTML, ARIA, accessibility |
-| Agent Protocols | WebMCP, A2A, MCP discovery, OpenAPI, agents.json |
-| Security & Trust | HTTPS, HSTS, CSP, security headers, CORS |
+| Category | Weight | Examples |
+|---|---|---|
+| Access and discovery | 35% | robots.txt, AI crawler directives, meta robots, XML sitemap, soft-404 hygiene |
+| Readable content | 35% | Server-rendered content, heading hierarchy, title, language, semantic structure, alt text, link text, site identity JSON-LD, Schema.org, trust pages |
+| Interaction | 15% | Button names, aria-hidden usage, form labels, autocomplete, keyboard navigation, widget state |
+| Agent interfaces (when advertised) | 15% | OpenAPI specification and quality, live OpenAPI check, API errors, live MCP verification, agent auth metadata |
 
 ## Requirements
 

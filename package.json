@@ -24,7 +24,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/bartwaardenburg/isagentready-cli.git"
+    "url": "git+https://github.com/isagentready/isagentready-cli.git"
   },
   "keywords": [
     "cli",
@@ -46,9 +46,9 @@
   "author": "Bart Waardenburg",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/bartwaardenburg/isagentready-cli/issues"
+    "url": "https://github.com/isagentready/isagentready-cli/issues"
   },
-  "homepage": "https://github.com/bartwaardenburg/isagentready-cli#readme",
+  "homepage": "https://github.com/isagentready/isagentready-cli#readme",
   "dependencies": {
     "commander": "^15.0.0"
   },

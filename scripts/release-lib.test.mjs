@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bumpVersion, releaseChangelog, releaseNotes, setPackageVersion } from "./release-lib.mjs";
 
-const REPO = "https://github.com/BartWaardenburg/isagentready-cli";
+const REPO = "https://github.com/isagentready/isagentready-cli";
 
 const changelog = `# Changelog
 

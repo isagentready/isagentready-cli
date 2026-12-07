@@ -10,7 +10,7 @@ import { stripVTControlCharacters } from "node:util";
 import { bumpVersion, releaseChangelog, releaseNotes, setPackageVersion } from "./release-lib.mjs";
 
 const PACKAGE = "isagentready";
-const REPO_URL = "https://github.com/BartWaardenburg/isagentready-cli";
+const REPO_URL = "https://github.com/isagentready/isagentready-cli";
 const BASE = "main";
 const AVAILABILITY_TIMEOUT_MS = 15 * 60 * 1000;
 const AVAILABILITY_POLL_MS = 10 * 1000;

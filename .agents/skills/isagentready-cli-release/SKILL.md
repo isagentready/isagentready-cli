@@ -36,7 +36,7 @@ Done when: the script prints the PR URL and CI on the PR is green.
 Give Bart the merge command. Auto mode does not merge PRs.
 
 ```bash
-gh pr merge <n> --merge --repo BartWaardenburg/isagentready-cli
+gh pr merge <n> --merge --repo isagentready/isagentready-cli
 ```
 
 Done when: the PR state is merged.

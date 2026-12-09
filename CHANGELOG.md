@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Bug Fixes
+
+* end the fix loop in `CONTEXT.md` with `verify --rescan`, because a plain `verify` can read a cached scan from before the fix.
+* remove the stale version line from the `CONTEXT.md` front matter.
+
 ## [0.4.1](https://github.com/BartWaardenburg/isagentready-cli/compare/v0.4.0...v0.4.1) (2026-11-02)
 
 ### Bug Fixes

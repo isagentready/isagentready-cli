@@ -1,7 +1,6 @@
 ---
 name: isagentready
 description: CLI for scanning websites for AI agent readiness
-version: 0.1.0
 tools:
   - scan
   - results
@@ -36,7 +35,7 @@ Use these steps to improve a site:
    `isagentready results example.com --failing --json`
 2. Read the detail of one checkpoint: `isagentready explain ia.a2a-agent-card --json`
 3. Apply the steps in `fix.steps`.
-4. Check the result: `isagentready verify ia.a2a-agent-card example.com --json`
+4. Run `verify.command` for a fast check. Then run `isagentready verify ia.a2a-agent-card example.com --rescan --json`. The server caches a scan for about 1 hour, so an unchanged `fail` inside that hour can be the old result.
 
 Each checkpoint has a stable id (`ia.<slug>`) and a legacy id (`4.3`). All commands accept both. In scan results, `id` is the legacy id and `stable_id` is the stable id.
 
@@ -50,8 +49,8 @@ The contract fields for each checkpoint are `stage` (find, read, act), `strength
 
 ## Important Patterns
 
-### Always use `--fields` to limit response size
-Scan results include all checkpoints with details, recommendations, code examples and more. This output can be very large. Always use `--fields` to get only the data that you need. A dot path selects a nested field:
+### Limit response size with `--fields`
+Scan results include all checkpoints with details, recommendations, code examples and more. A full result is large. Use `--fields` when you need only some fields. `--failing` already limits the output to the checkpoints to fix. A dot path selects a nested field:
 
 ```bash
 # Just the score and grade
@@ -64,8 +63,8 @@ isagentready results example.com --json --fields domain,categories.label,categor
 isagentready results example.com --failing --json --fields categories.checkpoints.stable_id,categories.checkpoints.failure
 ```
 
-### Use `--dry-run` before scanning
-The `scan` command starts a real HTTP scan that takes 15-30 seconds. Use `--dry-run` to validate the URL first:
+### `--dry-run` validates a URL without a scan
+The `scan` command starts a real HTTP scan that takes 15-30 seconds. Use `--dry-run` when the URL comes from untrusted input or when you must not start a scan:
 
 ```bash
 isagentready scan example.com --dry-run

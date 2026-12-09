@@ -19,3 +19,7 @@ Thanks for contributing.
 ## Release Notes
 
 If your change affects users, include a short changelog-style summary in the PR description.
+
+## Release
+
+The release workflow is in `.agents/skills/isagentready-cli-release/SKILL.md`. The repo has no `.claude/skills/` copy. Link the skill into your client to call it as `/isagentready-cli-release`.

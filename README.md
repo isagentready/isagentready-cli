@@ -243,7 +243,7 @@ The other changes:
 isagentready monitor update --pause                  # Also removes the schedule
 isagentready monitor update --resume --schedule weekly
 isagentready monitor add-channel email owner@example.com
-isagentready monitor add-channel webhook - --secret-file hook.secret < webhook-url.txt
+isagentready monitor add-channel webhook - --secret-file hook.secret --yes < webhook-url.txt
 isagentready monitor rotate-secret <channel ID> --secret-file new-hook.secret
 isagentready monitor remove-channel <channel ID>
 isagentready monitor recover                         # Sends a recovery e-mail to the owner
@@ -253,6 +253,7 @@ isagentready monitor delete <site ID>                # Permanent. Takes the site
 - Each command that changes something asks for a confirmation. A script needs `--yes`. Without a terminal and without `--yes`, the command sends no request and exits 2.
 - The server shows a token or a signing secret one time. The CLI writes it to a new file that only you can read. It never writes over a file.
 - `set-policy` replaces the active policy and all of its exceptions. Add each exception again with `--exception "<id>,<expiry>,<reason>"`.
+- A webhook gets a verification event and must answer with a 2xx status. Without it, the channel stays `pending` and gets no alerts. `rotate-secret` sends the event again.
 - For a safe retry of `set-policy` or `add-channel`, give both calls the same `--request-id <uuid>`.
 
 ### `isagentready schema [command]`

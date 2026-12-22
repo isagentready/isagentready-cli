@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { Command } from "commander";
-import { ApiError, getCheckpoint } from "./api.js";
+import { ApiError, ApiResponseError, ApiTransportError, getCheckpoint, isRecord } from "./api.js";
 import { EXIT } from "./checkpoints.js";
 import type { CommandError, CommandResult, ExitCode } from "./checkpoints.js";
-import { confirmChange, readStdin, reserveSecretFile, resolveAccess, resolveSiteId } from "./credentials.js";
+import { confirmChange, readStdin, requireConfirmation, reserveSecretFile, resolveAccess, resolveSiteId } from "./credentials.js";
 import type { AccessOptions } from "./credentials.js";
 import { createMonitoringApi } from "./monitoring-api.js";
 import type {
   ChannelKind,
   MinimumStatus,
+  MonitoringAccess,
   MonitoringApi,
   MonitoringLocale,
   MonitoringState,
@@ -134,6 +135,26 @@ const failureOf = (error: unknown, notFound: string): { ok: false; error: Comman
   };
 };
 
+const CREDENTIAL_FIELDS = ["management_token", "webhook_secret"];
+
+/** The output of a command goes to logs. It never holds a credential, also when the server sends one more. */
+const withoutCredentials = <T>(data: T): T => {
+  const clean = (item: unknown): unknown => {
+    if (typeof item === "string") return redactTokens(item);
+    if (Array.isArray(item)) return item.map(clean);
+    if (!isRecord(item)) return item;
+    const entries = Object.entries(item).filter(([key]) => !CREDENTIAL_FIELDS.includes(key));
+    return Object.fromEntries(entries.map(([key, child]) => [key, clean(child)]));
+  };
+  return clean(data) as T;
+};
+
+/** Reads the token only when somebody can confirm the change. */
+const accessForChange = (options: ChangeOptions & AccessOptions): Promise<MonitoringAccess> => {
+  requireConfirmation(options);
+  return resolveAccess(options);
+};
+
 const collect = (value: string, previous: string[]): string[] => [...previous, value];
 
 export const registerMonitorCommands = (program: Command, output: CommandOutput): void => {
@@ -173,7 +194,7 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
     try {
       const request = await prepare(createMonitoringApi());
       const data = await output.withSpinner(options, message, request);
-      outcome = { ok: true, data, exitCode: result.exitCode?.(data) };
+      outcome = { ok: true, data: withoutCredentials(data), exitCode: result.exitCode?.(data) };
     } catch (error) {
       outcome = failureOf(error, result.notFound ?? `${NOT_FOUND}.`);
     }
@@ -197,6 +218,10 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
       return answer.data;
     } catch (error) {
       if (secret === undefined) file.discard();
+      // The request can have reached the server. Then the secret exists and nobody has it.
+      if (error instanceof ApiResponseError || error instanceof ApiTransportError) {
+        throw new Error(`${error.message}. The server can have made the change. Its new secret is lost.`);
+      }
       throw error;
     }
   };
@@ -313,7 +338,7 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
         options,
         "Asking for the ownership check...",
         async (api) => {
-          const access = await resolveAccess(options);
+          const access = await accessForChange(options);
           await confirmChange(`Start the ownership check of site ${access.siteId}.`, options);
           return () => api.verifyOwnership(access);
         },
@@ -346,7 +371,7 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
             if (Object.keys(update).length === 0) {
               throw new ValidationError("Nothing to change. Use --pause, --resume, --schedule or --locale.");
             }
-            const access = await resolveAccess(options);
+            const access = await accessForChange(options);
             const values = Object.entries(update).map(([key, value]) => `${key} ${value}`);
             await confirmChange(`Update site ${access.siteId}: ${values.join(", ")}.`, options);
             return () => api.updateSite(access, update);
@@ -389,7 +414,7 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
             };
             requireUnique(checks.map(({ id }) => id), "minimum status");
             requireUnique(exceptions.map((item) => item.checkpoint_id), "exception");
-            const access = await resolveAccess(options);
+            const access = await accessForChange(options);
             await confirmChange(
               `Create a policy for site ${access.siteId}. It replaces the active policy and all of its exceptions.`,
               options
@@ -437,7 +462,7 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
               throw new ValidationError("Stdin can hold the target or the token, not both. Set ISAGENTREADY_TOKEN.");
             }
             const requestId = options.requestId === undefined ? randomUUID() : validateUuid(options.requestId, "request ID");
-            const access = await resolveAccess(options);
+            const access = await accessForChange(options);
             const target = (targetInput === "-" ? await readStdin() : targetInput).trim();
             if (!target) throw new ValidationError("The target is empty.");
             // The question leaves the target out: a webhook URL can hold a secret.
@@ -465,7 +490,7 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
           const id = validateUuid(channelId, "channel ID");
           const path = options.secretFile;
           if (!path) throw new ValidationError("Use --secret-file <path>. The server shows the secret one time.");
-          const access = await resolveAccess(options);
+          const access = await accessForChange(options);
           await confirmChange(`Replace the signing secret of channel ${id}. The old secret stops immediately.`, options);
           return () =>
             saveSecret(path, async () => {
@@ -486,7 +511,7 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
         "Deleting the channel...",
         async (api) => {
           const id = validateUuid(channelId, "channel ID");
-          const access = await resolveAccess(options);
+          const access = await accessForChange(options);
           await confirmChange(`Delete channel ${id} and its pending alerts.`, options);
           return async () => {
             await api.deleteChannel(access, id);
@@ -525,7 +550,7 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
         options,
         "Deleting the monitor...",
         async (api) => {
-          const access = await resolveAccess({ site, tokenStdin: options.tokenStdin });
+          const access = await accessForChange({ ...options, site });
           await confirmChange(
             `Permanently delete the monitor ${access.siteId} with its runs, policies, channels and imports.`,
             options

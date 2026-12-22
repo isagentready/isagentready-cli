@@ -1,4 +1,5 @@
 import {
+  ApiError,
   ApiResponseError,
   ApiTransportError,
   BASE_URL,
@@ -8,7 +9,7 @@ import {
   isRecord,
 } from "./api.js";
 import type { ApiClientOptions } from "./api.js";
-import { redactTokens, validateManagementToken, validateUuid } from "./validate.js";
+import { isManagementToken, redactTokens, validateManagementToken, validateUuid } from "./validate.js";
 
 export type PolicyProfile =
   | "stable_core"
@@ -226,6 +227,9 @@ export interface MonitoringApi {
 }
 
 const SITES = "/api/v1/monitoring/sites";
+const HTTP_OK = 200;
+const HTTP_CREATED = 201;
+const HTTP_ACCEPTED = 202;
 const HTTP_NO_CONTENT = 204;
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
@@ -236,10 +240,18 @@ const STATE_OF_HTTP_STATUS = new Map<number, MonitoringState>([
   [503, "scan_failed"],
 ]);
 
+/** The conclusions that agree with a state. A run without a conclusion agrees with each state. */
+const CONCLUSIONS_OF_STATE: Record<MonitoringState, readonly unknown[]> = {
+  passed: ["success", "neutral"],
+  pending: [],
+  failed: ["failure"],
+  scan_failed: ["error"],
+};
+
 type Guard<T> = (value: unknown) => value is T;
 
 const hasTexts = (value: unknown, keys: string[]): value is Record<string, unknown> =>
-  isRecord(value) && keys.every((key) => typeof value[key] === "string");
+  isRecord(value) && keys.every((key) => typeof value[key] === "string" && value[key] !== "");
 const listOf = (value: unknown, keys: string[]): boolean =>
   Array.isArray(value) && value.every((item) => hasTexts(item, keys));
 const optionalOf = (value: unknown, check: (present: unknown) => boolean): boolean => value == null || check(value);
@@ -270,13 +282,30 @@ const isHistory: Guard<MonitoringHistory> = (value): value is MonitoringHistory 
   isRecord(value) &&
   Array.isArray(value.runs) &&
   value.runs.every((run) => hasTexts(run, ["id", "status", "scheduled_for"]) && optionalOf(run.result, isEvaluation));
+/** The comparison of one run. A run without a result gives an empty object. */
+const isRunDiff: Guard<MonitoringEvaluation> = (value): value is MonitoringEvaluation =>
+  isEvaluation(value) && (Object.keys(value).length === 0 || hasTexts(value, ["schema_version"]));
 const isClaim: Guard<MonitoringClaim> = (value): value is MonitoringClaim =>
-  hasTexts(value, ["management_token", "proof_url", "challenge"]) && isSite(value.site);
+  hasTexts(value, ["management_token", "proof_url", "challenge"]) &&
+  isManagementToken(String(value.management_token)) &&
+  isSite(value.site);
 const isChannelResult: Guard<MonitoringChannelResult> = (value): value is MonitoringChannelResult =>
   isRecord(value) &&
   isChannel(value.channel) &&
-  (value.webhook_secret === undefined || typeof value.webhook_secret === "string");
-const isAccepted: Guard<{ status: string }> = (value): value is { status: string } => hasTexts(value, ["status"]);
+  (value.webhook_secret === undefined || hasTexts(value, ["webhook_secret"]));
+const isRotatedSecret: Guard<MonitoringChannelResult> = (value): value is MonitoringChannelResult =>
+  isChannelResult(value) && value.webhook_secret !== undefined;
+const isAccepted =
+  (status: string): Guard<{ status: string }> =>
+  (value): value is { status: string } =>
+    isRecord(value) && value.status === status;
+
+/** The error of a refused request. A server or a proxy can repeat the token of the request. */
+const refusalOf = async (response: Response): Promise<ApiError> => {
+  const error = await apiErrorOf(response);
+  const clean = (text: string | null): string | null => (text === null ? null : redactTokens(text));
+  return new ApiError(redactTokens(error.message), error.status, error.retryAfter, clean(error.code), clean(error.details));
+};
 
 const unexpected = (): ApiResponseError => new ApiResponseError("Unexpected monitoring response");
 
@@ -306,8 +335,10 @@ export const createMonitoringApi = (configuration: ApiClientOptions = {}): Monit
     }
   };
 
-  const read = async <T>(response: Response, isValid: Guard<T>): Promise<T> => {
-    if (!response.ok) throw await apiErrorOf(response);
+  /** Gives the body only for a status that the route has for a success. */
+  const read = async <T>(response: Response, statuses: readonly number[], isValid: Guard<T>): Promise<T> => {
+    if (!response.ok) throw await refusalOf(response);
+    if (!statuses.includes(response.status)) throw unexpected();
     const body: unknown = await response.json().catch(() => null);
     if (!isValid(body)) throw unexpected();
     return body;
@@ -321,46 +352,49 @@ export const createMonitoringApi = (configuration: ApiClientOptions = {}): Monit
 
   const remove = async (path: string, token: string): Promise<void> => {
     const response = await send(path, { method: "DELETE" }, token);
-    if (!response.ok) throw await apiErrorOf(response);
+    if (!response.ok) throw await refusalOf(response);
     if (response.status !== HTTP_NO_CONTENT) throw unexpected();
   };
 
   const getStatus = async (access: MonitoringAccess): Promise<MonitoringStatus> => {
     const response = await send(`${sitePath(access.siteId)}/status`, {}, access.token);
     const state = STATE_OF_HTTP_STATUS.get(response.status);
-    if (state === undefined) throw response.ok ? unexpected() : await apiErrorOf(response);
-    // A 503 is also the answer of a server that cannot do the request. Only a body with a run is a result.
+    if (state === undefined) throw response.ok ? unexpected() : await refusalOf(response);
+    // A 503 is also the answer of a server that cannot do the request. Only a body with a run is a result,
+    // and its conclusion must agree with the HTTP status: a CI job trusts this state.
     const body: unknown = await response.clone().json().catch(() => null);
-    if (isStatusBody(body)) return { state, ...body };
-    throw response.ok ? unexpected() : await apiErrorOf(response);
+    if (isStatusBody(body) && (body.conclusion == null || CONCLUSIONS_OF_STATE[state].includes(body.conclusion))) {
+      return { ...body, state };
+    }
+    throw response.ok ? unexpected() : await refusalOf(response);
   };
 
   return {
     getStatus,
-    createSite: async (input) => read(await send("", post(input)), isClaim),
-    recoverSite: async (siteId) => read(await send(`${sitePath(siteId)}/recovery`, post()), isAccepted),
+    createSite: async (input) => read(await send("", post(input)), [HTTP_CREATED], isClaim),
+    recoverSite: async (siteId) => read(await send(`${sitePath(siteId)}/recovery`, post()), [HTTP_ACCEPTED], isAccepted("recovery_requested")),
     verifyOwnership: async ({ siteId, token }) =>
-      read(await send(`${sitePath(siteId)}/verify`, post(), token), isAccepted),
-    getSite: async ({ siteId, token }) => read(await send(sitePath(siteId), {}, token), isSite),
+      read(await send(`${sitePath(siteId)}/verify`, post(), token), [HTTP_ACCEPTED], isAccepted("verification_queued")),
+    getSite: async ({ siteId, token }) => read(await send(sitePath(siteId), {}, token), [HTTP_OK], isSite),
     updateSite: async ({ siteId, token }, update) =>
-      read(await send(sitePath(siteId), { method: "PATCH", body: JSON.stringify(update) }, token), isSite),
+      read(await send(sitePath(siteId), { method: "PATCH", body: JSON.stringify(update) }, token), [HTTP_OK], isSite),
     deleteSite: async ({ siteId, token }) => remove(sitePath(siteId), token),
-    getPolicy: async ({ siteId, token }) => read(await send(`${sitePath(siteId)}/policy`, {}, token), isPolicy),
+    getPolicy: async ({ siteId, token }) => read(await send(`${sitePath(siteId)}/policy`, {}, token), [HTTP_OK], isPolicy),
     createPolicy: async ({ siteId, token }, input) =>
-      read(await send(`${sitePath(siteId)}/policies`, post(input), token), isPolicy),
+      read(await send(`${sitePath(siteId)}/policies`, post(input), token), [HTTP_OK, HTTP_CREATED], isPolicy),
     listRuns: async ({ siteId, token }, { limit, before } = {}) => {
       const query = new URLSearchParams({
         ...(limit === undefined ? {} : { limit: String(limit) }),
         ...(before === undefined ? {} : { before: validateUuid(before, "run ID") }),
       }).toString();
-      return read(await send(`${sitePath(siteId)}/history${query && `?${query}`}`, {}, token), isHistory);
+      return read(await send(`${sitePath(siteId)}/history${query && `?${query}`}`, {}, token), [HTTP_OK], isHistory);
     },
     getRunDiff: async ({ siteId, token }, runId) =>
-      read(await send(`${sitePath(siteId)}/runs/${validateUuid(runId, "run ID")}/diff`, {}, token), isEvaluation),
+      read(await send(`${sitePath(siteId)}/runs/${validateUuid(runId, "run ID")}/diff`, {}, token), [HTTP_OK], isRunDiff),
     createChannel: async (access, input) =>
-      read(await send(`${sitePath(access.siteId)}/channels`, post(input), access.token), isChannelResult),
+      read(await send(`${sitePath(access.siteId)}/channels`, post(input), access.token), [HTTP_CREATED], isChannelResult),
     rotateChannelSecret: async (access, channelId) =>
-      read(await send(`${channelPath(access, channelId)}/rotate-secret`, post(), access.token), isChannelResult),
+      read(await send(`${channelPath(access, channelId)}/rotate-secret`, post(), access.token), [HTTP_OK], isRotatedSecret),
     deleteChannel: async (access, channelId) => remove(channelPath(access, channelId), access.token),
   };
 };

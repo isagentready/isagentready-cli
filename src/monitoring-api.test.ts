@@ -195,3 +195,70 @@ describe("the token of a monitoring call", () => {
     expect(String(error)).not.toContain(TOKEN);
   });
 });
+
+describe("an answer that contradicts itself", () => {
+  it("cannot replace the state of the HTTP status", async () => {
+    const body = { ...recorded.status_failed.body, state: "passed" };
+    expect(await setup({ status: 412, body }).api.getStatus(access)).toMatchObject({ state: "failed" });
+  });
+
+  it.each([
+    [200, recorded.status_failed.body],
+    [200, recorded.status_broken.body],
+    [412, recorded.status_passed.body],
+    [503, recorded.status_failed.body],
+    [200, { ...recorded.status_passed.body, run_id: "" }],
+    [200, { ...recorded.status_passed.body, latest_run_at: "" }],
+  ])("is not a result (HTTP %i)", async (status, body) => {
+    await expect(setup({ status, body }).api.getStatus(access)).rejects.toThrow();
+  });
+
+  it("accepts a legacy run without a conclusion", async () => {
+    const { run_id, generated_at, latest_run_at, next_run_at } = recorded.status_passed.body;
+    const body = { schema_version: "1", run_id, generated_at, latest_run_at, next_run_at };
+    expect(await setup({ status: 200, body }).api.getStatus(access)).toMatchObject({ state: "passed" });
+  });
+
+  it("is not the success of a route with another status or text", async () => {
+    const channel = { request_id: RUN, kind: "webhook" as const, target: "https://hooks.example.net/in" };
+    const calls = [
+      setup({ status: 206, body: recorded.recover.body }).api.recoverSite(SITE),
+      setup({ status: 202, body: { status: "failed" } }).api.recoverSite(SITE),
+      setup({ status: 200, body: recorded.verify.body }).api.verifyOwnership(access),
+      setup({ status: 202, body: { status: "error" } }).api.verifyOwnership(access),
+      setup({ status: 200, body: { error: "failed", message: "No" } }).api.getRunDiff(access, RUN),
+      setup({ status: 202, body: recorded.site.body }).api.getSite(access),
+      setup({ status: 200, body: recorded.created.body }).api.createSite({ url: "https://claim.example.com" }),
+      setup({ status: 200, body: recorded.webhook.body }).api.createChannel(access, channel),
+    ];
+    for (const call of calls) expect(await errorOf(call)).toBeInstanceOf(ApiResponseError);
+  });
+
+  it("accepts the empty comparison of a run without a result", async () => {
+    expect(await setup({ status: 200, body: {} }).api.getRunDiff(access, RUN)).toEqual({});
+  });
+});
+
+describe("a new token or secret", () => {
+  it("must be present and valid", async () => {
+    const claim = recorded.created.body;
+    for (const management_token of ["", "short", undefined]) {
+      const { api } = setup({ status: 201, body: { ...claim, management_token } });
+      expect(await errorOf(api.createSite({ url: "https://claim.example.com" }))).toBeInstanceOf(ApiResponseError);
+    }
+    const { channel } = recorded.rotated.body;
+    for (const body of [{ channel }, { channel, webhook_secret: "" }]) {
+      expect(await errorOf(setup({ status: 200, body }).api.rotateChannelSecret(access, CHANNEL))).toBeInstanceOf(
+        ApiResponseError
+      );
+    }
+  });
+
+  it("is not in the error of a server that repeats it", async () => {
+    const body = { error: `code_${TOKEN}`, message: `Bad ${TOKEN}`, details: { token: [TOKEN] } };
+    const error = await errorOf(setup({ status: 422, body }).api.getSite(access));
+    expect(error).toMatchObject({ status: 422 });
+    const { message, code, details } = error as ApiError;
+    expect(JSON.stringify([message, code, details])).not.toContain(TOKEN);
+  });
+});

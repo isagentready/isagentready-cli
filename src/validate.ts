@@ -124,10 +124,12 @@ export const validateUuid = (input: string, label: string): string => {
 
 const MANAGEMENT_TOKEN = /^iar_mon_[A-Za-z0-9_-]{43}$/;
 
+export const isManagementToken = (input: string): boolean => MANAGEMENT_TOKEN.test(input);
+
 /** Accepts a management token. The message never holds the value. */
 export const validateManagementToken = (input: string): string => {
   const token = input.trim();
-  if (MANAGEMENT_TOKEN.test(token)) return token;
+  if (isManagementToken(token)) return token;
   throw new ValidationError("Invalid management token. A token starts with iar_mon_ and has 51 characters.");
 };
 

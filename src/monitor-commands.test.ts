@@ -81,7 +81,7 @@ beforeEach(() => {
 const cli = async (
   args: string[],
   answers: Record<string, Recording> = {},
-  options: { env?: Record<string, string>; stdin?: string } = {}
+  options: { env?: Record<string, string>; stdin?: string; openStdin?: boolean } = {}
 ): Promise<Outcome> => {
   const session = `s${sessionCount++}`;
   const sent: Sent[] = [];
@@ -99,7 +99,7 @@ const cli = async (
   let stderr = "";
   child.stdout.on("data", (chunk) => (stdout += String(chunk)));
   child.stderr.on("data", (chunk) => (stderr += String(chunk)));
-  child.stdin.end(options.stdin ?? "");
+  if (!options.openStdin) child.stdin.end(options.stdin ?? "");
   const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
   // No test case may print a token or a secret.
   expect(stdout + stderr).not.toMatch(/iar_mon_[A-Za-z0-9]|test-webhook-secret/);
@@ -236,6 +236,26 @@ describe("a change without a confirmation", () => {
   });
 });
 
+it("does not wait for a token on stdin when the confirmation is missing", async () => {
+  const changes = [["update", "--pause"], ["remove-channel", CHANNEL], ["delete", SITE]];
+  const outcomes = await Promise.all(
+    changes.map((args) => cli(["monitor", ...args, "--token-stdin"], {}, { openStdin: true }))
+  );
+  for (const outcome of outcomes) expect(outcome).toMatchObject({ code: 2, sent: [] });
+});
+
+it("prints no credential that the server adds to an answer", async () => {
+  const body = {
+    ...recorded.site_channels.body,
+    management_token: TOKEN,
+    note: `Use ${TOKEN}`,
+    channels: [{ ...recorded.webhook.body.channel, webhook_secret: "test-webhook-secret" }],
+  };
+  const outcome = await cli(["monitor", "site"], { [`GET ${BASE}/${SITE}`]: { status: 200, body } });
+  // The function cli() checks the output for a token and a secret.
+  expect(jsonOf(outcome)).toEqual({ ...recorded.site.body, ...recorded.site_channels.body, note: "Use [token]", channels: [recorded.webhook.body.channel] });
+});
+
 describe("monitor create", () => {
   it("writes the token to a private file and prints only its path", async () => {
     const outcome = await cli(["monitor", "create", "claim.example.com", "--token-file", secretPath, "--yes"], {
@@ -257,6 +277,16 @@ describe("monitor create", () => {
     });
     expect(outcome.code).toBe(1);
     expect(errorOf(outcome).message).toMatch(/claim_pending/);
+    expect(existsSync(secretPath)).toBe(false);
+  });
+
+  it("says that the token is lost after an answer that is not valid", async () => {
+    const { site: _site, ...body } = recorded.created.body;
+    const outcome = await cli(["monitor", "create", "claim.example.com", "--token-file", secretPath, "--yes"], {
+      [`POST ${BASE}`]: { status: 201, body },
+    });
+    expect(outcome.code).toBe(1);
+    expect(errorOf(outcome).message).toMatch(/can have.*lost/s);
     expect(existsSync(secretPath)).toBe(false);
   });
 
@@ -395,6 +425,13 @@ describe("the other changes with --yes", () => {
     expect(missing.code).not.toBe(0);
     expect(missing.sent).toEqual([]);
   });
+});
+
+it("runs each example of the README that reads stdin", () => {
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  const examples = readme.split("\n").filter((line) => /^isagentready monitor .*(<|--token-stdin)/.test(line) && / < /.test(line));
+  expect(examples.length).toBeGreaterThan(0);
+  for (const example of examples) expect(example).toContain("--yes");
 });
 
 it("describes each monitor command in the schema", async () => {

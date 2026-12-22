@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,6 +63,19 @@ describe("reserveSecretFile", () => {
     file.write(TOKEN);
     expect(readFileSync(path, "utf8")).toBe(`${TOKEN}\n`);
     if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
+  });
+
+  it.runIf(process.platform === "linux")("fails when the disk takes only a part of the secret", () => {
+    // The file size limit of the shell stands for a full disk. The write is longer than one block.
+    const script = `
+      import { reserveSecretFile } from ${JSON.stringify(new URL("./credentials.ts", import.meta.url).href)};
+      process.on("SIGXFSZ", () => {});
+      try { reserveSecretFile(process.argv[1]).write("x".repeat(3000)); console.log("written"); }
+      catch (error) { console.log(error.message); }
+    `;
+    const command = 'ulimit -f 1; exec "$0" --import tsx --input-type=module -e "$1" "$2"';
+    const result = spawnSync("bash", ["-c", command, process.execPath, script, join(dir, "token")], { encoding: "utf8" });
+    expect(result.stdout).toMatch(/Cannot write the secret/);
   });
 
   it("does not write over a file and does not remove it", () => {

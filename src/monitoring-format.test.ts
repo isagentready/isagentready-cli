@@ -94,5 +94,6 @@ it("shows where the token and the secret are", () => {
   expect(created).toMatch(/Token file +\.\/t/);
   const channel = site.channels[1]!;
   expect(plain(formatSavedChannel({ channel }))).toContain("must confirm");
+  expect(plain(formatSavedChannel({ channel: { ...channel, kind: "webhook" } }))).toMatch(/2xx.*rotate-secret/s);
   expect(plain(formatSavedChannel({ channel, secret_file: "./s" }))).toMatch(/Secret file +\.\/s/);
 });

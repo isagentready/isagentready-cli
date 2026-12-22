@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { closeSync, openSync, rmSync, writeSync } from "node:fs";
+import { closeSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { ValidationError, validateManagementToken, validateUuid } from "./validate.js";
 import type { MonitoringAccess } from "./monitoring-api.js";
@@ -75,11 +75,11 @@ export const reserveSecretFile = (path: string): SecretFile => {
   return {
     write: (secret) => {
       try {
-        writeSync(descriptor, `${secret}\n`);
+        // This writes all bytes or fails. One low-level write can stop after a part of them.
+        writeFileSync(descriptor, `${secret}\n`);
+        closeSync(descriptor);
       } catch {
         throw new Error(`Cannot write the secret to ${path}. The secret is lost, because the server shows it one time.`);
-      } finally {
-        closeSync(descriptor);
       }
     },
     discard: () => {
@@ -109,6 +109,13 @@ export const processTerminal = (): Terminal => ({
   },
 });
 
+const NOT_CONFIRMED = "Nothing changed: add --yes to confirm this without a terminal.";
+
+/** Stops a change that nobody can confirm. Call it before a read of stdin, which can wait without an end. */
+export const requireConfirmation = (options: { yes?: boolean }, terminal: Terminal = processTerminal()): void => {
+  if (!options.yes && !terminal.interactive) throw new ValidationError(NOT_CONFIRMED);
+};
+
 /** Stops a change that nobody confirmed. */
 export const confirmChange = async (
   change: string,
@@ -117,7 +124,7 @@ export const confirmChange = async (
 ): Promise<void> => {
   if (options.yes) return;
   if (!terminal.interactive) {
-    throw new ValidationError(`${change} Nothing changed: add --yes to confirm this without a terminal.`);
+    throw new ValidationError(`${change} ${NOT_CONFIRMED}`);
   }
   const reply = (await terminal.ask(`\n  ${change}\n  Continue? [y/N] `)).trim().toLowerCase();
   if (reply !== "y" && reply !== "yes") throw new ValidationError("Not confirmed. Nothing changed.");

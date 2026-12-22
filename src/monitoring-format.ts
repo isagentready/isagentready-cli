@@ -1,5 +1,6 @@
 import { bold, cyan, dim, green, red, statusIcon, yellow } from "./format.js";
 import type {
+  ChannelKind,
   MonitoringChannel,
   MonitoringEvaluation,
   MonitoringHistory,
@@ -30,6 +31,13 @@ const command = (text: string): string => `    ${cyan(text)}`;
 
 const channelLine = (channel: MonitoringChannel): string =>
   `    ${channel.kind} ${channel.target}  ${channel.status}  ${dim(channel.id)}`;
+
+/** Why a pending channel gets no alerts, and what its owner can do. */
+const PENDING_HINTS: Record<ChannelKind, string> = {
+  email: "A pending channel gets no alerts. The receiver must confirm the address first.",
+  webhook:
+    "A pending channel gets no alerts. The webhook must answer the verification event with a 2xx status. Send the event again with: monitor rotate-secret",
+};
 
 /** The next step of a site that does not run a check yet. */
 const siteHint = (site: MonitoringSite): string | null => {
@@ -176,6 +184,6 @@ export const formatSavedChannel = (saved: SavedChannel): string =>
     channelLine(saved.channel),
     ...(saved.secret_file ? [field("Secret file", saved.secret_file)] : []),
     ...(saved.channel.status === "pending"
-      ? [`    ${dim("A pending channel gets no alerts. Its owner must confirm it first.")}`]
+      ? [`    ${dim(PENDING_HINTS[saved.channel.kind])}`]
       : []),
   ]);

@@ -112,3 +112,26 @@ export const validateMethodologyVersion = (input: string): string => {
   if (METHODOLOGY_VERSION.test(version)) return version;
   throw new ValidationError(`Invalid methodology version: ${input}. Use a version such as 2027-01 or 2026-10-30.`);
 };
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** Accepts a UUID. The message leaves the value out: it can be a token in the wrong place. */
+export const validateUuid = (input: string, label: string): string => {
+  const id = input.trim().toLowerCase();
+  if (UUID.test(id)) return id;
+  throw new ValidationError(`Invalid ${label}. Use a UUID such as 123e4567-e89b-42d3-a456-426614174000.`);
+};
+
+const MANAGEMENT_TOKEN = /^iar_mon_[A-Za-z0-9_-]{43}$/;
+
+/** Accepts a management token. The message never holds the value. */
+export const validateManagementToken = (input: string): string => {
+  const token = input.trim();
+  if (MANAGEMENT_TOKEN.test(token)) return token;
+  throw new ValidationError("Invalid management token. A token starts with iar_mon_ and has 51 characters.");
+};
+
+const TOKEN_TEXT = /iar_mon_[A-Za-z0-9_-]+/g;
+
+/** Replaces each management token in a text. */
+export const redactTokens = (text: string): string => text.replace(TOKEN_TEXT, "[token]");

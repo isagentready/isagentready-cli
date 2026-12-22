@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Features
+
+* add the `monitor` commands, which read and change the monitor of a site that you own. `monitor status` gives the result of the latest run as an exit code for CI.
+* add `createMonitoringClient`, `createMonitoringSite` and `recoverMonitoringSite` to the SDK.
+* show the profiles that use a checkpoint in `results --checkpoint`, and add `profile_applicability` to the `Checkpoint` type.
+* accept a command group in `schema`, for example `schema monitor`.
+
 ## [0.5.0](https://github.com/isagentready/isagentready-cli/compare/v0.4.1...v0.5.0) (2026-12-22)
 
 ### Breaking Changes

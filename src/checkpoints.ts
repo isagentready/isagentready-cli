@@ -45,7 +45,10 @@ export const EXIT = {
   VALIDATION: 2,
   SCAN_FAILED: 3,
   NOT_FOUND: 4,
-  /** `verify` only: the checkpoint applies to the site and its status is fail or partial. */
+  /**
+   * `verify`: the checkpoint applies to the site and its status is fail or partial.
+   * `monitor status`: a required check is below its minimum.
+   */
   CHECK_FAILED: 5,
 } as const;
 
@@ -54,6 +57,8 @@ export type ExitCode = (typeof EXIT)[keyof typeof EXIT];
 export interface CommandError {
   message: string;
   exitCode: ExitCode;
+  /** Seconds to wait before a retry, from a 429. */
+  retryAfter?: number | null;
 }
 
 export type CommandResult<T> = { ok: true; data: T; exitCode?: ExitCode } | { ok: false; error: CommandError };

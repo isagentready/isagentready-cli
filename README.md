@@ -76,6 +76,33 @@ if (started.ok) {
 }
 ```
 
+### Monitoring
+
+`createMonitoringClient` reads and changes the monitor of one site. The token goes only
+to the monitoring routes. Read it from the environment or a secret store.
+
+```javascript
+import { createMonitoringClient } from "isagentready/sdk";
+
+const monitor = createMonitoringClient({
+  siteId: process.env.ISAGENTREADY_SITE_ID,
+  token: process.env.ISAGENTREADY_TOKEN,
+});
+const status = await monitor.getStatus();
+if (status.ok && status.data.state === "failed") {
+  console.log(status.data.violations);
+}
+```
+
+A failed check is a result with `ok: true` and `state: "failed"`. The client also has
+`getSite`, `getPolicy`, `listRuns`, `getRunDiff`, `verifyOwnership`, `updateSite`,
+`createPolicy`, `createChannel`, `rotateChannelSecret`, `deleteChannel` and `deleteSite`.
+`createMonitoringSite({ url })` and `recoverMonitoringSite(siteId)` need no token. The
+result of `createMonitoringSite` holds the token, which the server sends one time.
+An error can also hold the `code` of the server and the `details` of a refused request.
+
+### Quota and transport
+
 Starting and polling scans consume API quota. Polling checks every response,
 respects server wait hints and aborts after five minutes, including stalled
 requests and response decoding. Set a separate origin or fetch-compatible transport
@@ -172,6 +199,62 @@ isagentready rankings --sort newest --json
 isagentready rankings --page-all --fields domain,overall_score   # Stream all as NDJSON
 ```
 
+### `isagentready monitor`
+
+Read and change the monitor of a site that you own. The server scans the site on a schedule and compares each scan with a policy. See [the readiness check for CI](https://github.com/isagentready/isagentready/blob/main/docs/features/readiness-badge.md#ci-flow) for the rules of a policy.
+
+```bash
+export ISAGENTREADY_SITE_ID=123e4567-e89b-42d3-a456-426614174000
+export ISAGENTREADY_TOKEN="$(cat isagentready.token)"
+
+isagentready monitor status                          # Result of the latest run, for a CI job
+isagentready monitor site                            # Status, schedule, policy version and channels
+isagentready monitor policy                          # Active policy
+isagentready monitor history --limit 10              # Runs, newest first
+isagentready monitor diff <run ID>                   # Changes between the baseline and one run
+```
+
+`monitor status` gives the result in the exit code and in the `state` field:
+
+| `state` | Exit code | Meaning |
+|---|---|---|
+| `passed` | 0 | No required check failed |
+| `pending` | 0 | The next scan is not complete |
+| `failed` | 5 | A required check is below its minimum |
+| `scan_failed` | 3 | The latest scan failed or has no score |
+
+Exit code 4 is an HTTP 404. An unknown site, a wrong token, an expired proof and a site before its first run give the same answer.
+
+**The token.** Set `ISAGENTREADY_TOKEN`, or send the token to stdin with `--token-stdin`. No option takes the token itself, because other users of a machine can see the arguments of a process. The CLI never prints a token. `--site <id>` replaces `ISAGENTREADY_SITE_ID`.
+
+Set up a monitor:
+
+```bash
+isagentready monitor create example.com --token-file isagentready.token
+# Publish the challenge at the proof URL. Set the site ID and the token as above. Then:
+isagentready monitor verify-ownership
+isagentready monitor set-policy --baseline <scan ID> --require ia.robots-txt --require 1.3=partial
+isagentready monitor update --schedule daily
+```
+
+The other changes:
+
+```bash
+isagentready monitor update --pause                  # Also removes the schedule
+isagentready monitor update --resume --schedule weekly
+isagentready monitor add-channel email owner@example.com
+isagentready monitor add-channel webhook - --secret-file hook.secret < webhook-url.txt
+isagentready monitor rotate-secret <channel ID> --secret-file new-hook.secret
+isagentready monitor remove-channel <channel ID>
+isagentready monitor recover                         # Sends a recovery e-mail to the owner
+isagentready monitor delete <site ID>                # Permanent. Takes the site only as an argument
+```
+
+- Each command that changes something asks for a confirmation. A script needs `--yes`. Without a terminal and without `--yes`, the command sends no request and exits 2.
+- The server shows a token or a signing secret one time. The CLI writes it to a new file that only you can read. It never writes over a file.
+- `set-policy` replaces the active policy and all of its exceptions. Add each exception again with `--exception "<id>,<expiry>,<reason>"`.
+- For a safe retry of `set-policy` or `add-channel`, give both calls the same `--request-id <uuid>`.
+
 ### `isagentready schema [command]`
 
 Dump CLI schema as JSON for runtime introspection by AI agents.
@@ -179,6 +262,7 @@ Dump CLI schema as JSON for runtime introspection by AI agents.
 ```bash
 isagentready schema              # Full CLI schema
 isagentready schema scan         # Schema for scan command only
+isagentready schema monitor      # Schema for the monitor commands
 ```
 
 The schema also describes the output JSON shape of each command.
@@ -258,7 +342,7 @@ All inputs are validated against adversarial patterns (path traversal, control c
 | 2 | Validation error (invalid input) |
 | 3 | Scan failed |
 | 4 | Not found |
-| 5 | `verify`: the checkpoint applies to the site and its status is fail or partial |
+| 5 | `verify`: the checkpoint applies to the site and its status is fail or partial. `monitor status`: a required check is below its minimum |
 
 ### Agent guidance
 

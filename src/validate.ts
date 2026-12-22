@@ -113,7 +113,7 @@ export const validateMethodologyVersion = (input: string): string => {
   throw new ValidationError(`Invalid methodology version: ${input}. Use a version such as 2027-01 or 2026-10-30.`);
 };
 
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** Accepts a UUID. The message leaves the value out: it can be a token in the wrong place. */
 export const validateUuid = (input: string, label: string): string => {
@@ -137,3 +137,26 @@ const TOKEN_TEXT = /iar_mon_[A-Za-z0-9_-]+/g;
 
 /** Replaces each management token in a text. */
 export const redactTokens = (text: string): string => text.replace(TOKEN_TEXT, "[token]");
+
+/** The answer fields that hold a credential. */
+const CREDENTIAL_FIELDS = ["management_token", "webhook_secret"];
+/** A shorter private value can be a part of an ordinary word. */
+const MIN_PRIVATE_LENGTH = 8;
+
+/**
+ * Removes the credential fields of a server answer, each management token in a text or a key,
+ * and each of the private values that the caller knows.
+ */
+export const withoutCredentials = (data: unknown, privateValues: readonly string[] = []): unknown => {
+  const values = privateValues.filter((value) => value.length >= MIN_PRIVATE_LENGTH);
+  const text = (input: string): string =>
+    values.reduce((result, value) => result.replaceAll(value, "[private]"), redactTokens(input));
+  const clean = (item: unknown): unknown => {
+    if (typeof item === "string") return text(item);
+    if (Array.isArray(item)) return item.map(clean);
+    if (typeof item !== "object" || item === null) return item;
+    const entries = Object.entries(item).filter(([key]) => !CREDENTIAL_FIELDS.includes(key));
+    return Object.fromEntries(entries.map(([key, child]) => [text(key), clean(child)]));
+  };
+  return clean(data);
+};

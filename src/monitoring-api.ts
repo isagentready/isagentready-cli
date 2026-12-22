@@ -1,5 +1,4 @@
 import {
-  ApiError,
   ApiResponseError,
   ApiTransportError,
   BASE_URL,
@@ -8,8 +7,8 @@ import {
   createTransport,
   isRecord,
 } from "./api.js";
-import type { ApiClientOptions } from "./api.js";
-import { isManagementToken, redactTokens, validateManagementToken, validateUuid } from "./validate.js";
+import type { ApiClientOptions, ApiError } from "./api.js";
+import { UUID, isManagementToken, redactTokens, validateManagementToken, validateUuid, withoutCredentials } from "./validate.js";
 
 export type PolicyProfile =
   | "stable_core"
@@ -256,6 +255,9 @@ const listOf = (value: unknown, keys: string[]): boolean =>
   Array.isArray(value) && value.every((item) => hasTexts(item, keys));
 const optionalOf = (value: unknown, check: (present: unknown) => boolean): boolean => value == null || check(value);
 
+const isUuid = (value: unknown): boolean => typeof value === "string" && UUID.test(value);
+const isTime = (value: unknown): boolean => typeof value === "string" && !Number.isNaN(Date.parse(value));
+
 const isChannel: Guard<MonitoringChannel> = (value): value is MonitoringChannel =>
   hasTexts(value, ["id", "kind", "status", "target"]);
 const isSite: Guard<MonitoringSite> = (value): value is MonitoringSite =>
@@ -268,6 +270,7 @@ const isPolicy: Guard<MonitoringPolicy> = (value): value is MonitoringPolicy =>
 const isProjection = (value: unknown): boolean => hasTexts(value, ["scan_id"]);
 const isEvaluation: Guard<MonitoringEvaluation> = (value): value is MonitoringEvaluation =>
   isRecord(value) &&
+  value.error == null &&
   optionalOf(value.baseline, isProjection) &&
   optionalOf(value.current, isProjection) &&
   optionalOf(value.changes, (changes) => listOf(changes, ["checkpoint_id", "from", "to"])) &&
@@ -277,7 +280,17 @@ const isEvaluation: Guard<MonitoringEvaluation> = (value): value is MonitoringEv
     (update) => hasTexts(update, ["to_version"]) && listOf(update.practices, ["checkpoint_id", "status"])
   );
 const isStatusBody = (value: unknown): value is Omit<MonitoringStatus, "state"> =>
-  hasTexts(value, ["run_id", "latest_run_at"]) && isEvaluation(value);
+  isRecord(value) && isUuid(value.run_id) && isTime(value.latest_run_at) && isEvaluation(value);
+
+/**
+ * True when the body does not contradict the state. A CI job trusts the state, so a pass must
+ * hold no failure. A legacy run can have no conclusion.
+ */
+const agreesWith = (state: MonitoringState, body: MonitoringEvaluation): boolean => {
+  if (body.conclusion != null && !CONCLUSIONS_OF_STATE[state].includes(body.conclusion)) return false;
+  if (state !== "passed") return true;
+  return body.comparison !== "scan_failed" && (body.violations ?? []).every((item) => item.excepted === true);
+};
 const isHistory: Guard<MonitoringHistory> = (value): value is MonitoringHistory =>
   isRecord(value) &&
   Array.isArray(value.runs) &&
@@ -300,12 +313,9 @@ const isAccepted =
   (value): value is { status: string } =>
     isRecord(value) && value.status === status;
 
-/** The error of a refused request. A server or a proxy can repeat the token of the request. */
-const refusalOf = async (response: Response): Promise<ApiError> => {
-  const error = await apiErrorOf(response);
-  const clean = (text: string | null): string | null => (text === null ? null : redactTokens(text));
-  return new ApiError(redactTokens(error.message), error.status, error.retryAfter, clean(error.code), clean(error.details));
-};
+/** The error of a refused request. A server or a proxy can repeat a private value of the request. */
+const refusalOf = (response: Response, privateValues: readonly string[] = []): Promise<ApiError> =>
+  apiErrorOf(response, (body) => withoutCredentials(body, privateValues));
 
 const unexpected = (): ApiResponseError => new ApiResponseError("Unexpected monitoring response");
 
@@ -336,8 +346,13 @@ export const createMonitoringApi = (configuration: ApiClientOptions = {}): Monit
   };
 
   /** Gives the body only for a status that the route has for a success. */
-  const read = async <T>(response: Response, statuses: readonly number[], isValid: Guard<T>): Promise<T> => {
-    if (!response.ok) throw await refusalOf(response);
+  const read = async <T>(
+    response: Response,
+    statuses: readonly number[],
+    isValid: Guard<T>,
+    privateValues: readonly string[] = []
+  ): Promise<T> => {
+    if (!response.ok) throw await refusalOf(response, privateValues);
     if (!statuses.includes(response.status)) throw unexpected();
     const body: unknown = await response.json().catch(() => null);
     if (!isValid(body)) throw unexpected();
@@ -361,11 +376,9 @@ export const createMonitoringApi = (configuration: ApiClientOptions = {}): Monit
     const state = STATE_OF_HTTP_STATUS.get(response.status);
     if (state === undefined) throw response.ok ? unexpected() : await refusalOf(response);
     // A 503 is also the answer of a server that cannot do the request. Only a body with a run is a result,
-    // and its conclusion must agree with the HTTP status: a CI job trusts this state.
+    // and it must agree with the HTTP status.
     const body: unknown = await response.clone().json().catch(() => null);
-    if (isStatusBody(body) && (body.conclusion == null || CONCLUSIONS_OF_STATE[state].includes(body.conclusion))) {
-      return { ...body, state };
-    }
+    if (isStatusBody(body) && agreesWith(state, body)) return { ...body, state };
     throw response.ok ? unexpected() : await refusalOf(response);
   };
 
@@ -392,7 +405,9 @@ export const createMonitoringApi = (configuration: ApiClientOptions = {}): Monit
     getRunDiff: async ({ siteId, token }, runId) =>
       read(await send(`${sitePath(siteId)}/runs/${validateUuid(runId, "run ID")}/diff`, {}, token), [HTTP_OK], isRunDiff),
     createChannel: async (access, input) =>
-      read(await send(`${sitePath(access.siteId)}/channels`, post(input), access.token), [HTTP_CREATED], isChannelResult),
+      read(await send(`${sitePath(access.siteId)}/channels`, post(input), access.token), [HTTP_CREATED], isChannelResult, [
+        input.target,
+      ]),
     rotateChannelSecret: async (access, channelId) =>
       read(await send(`${channelPath(access, channelId)}/rotate-secret`, post(), access.token), [HTTP_OK], isRotatedSecret),
     deleteChannel: async (access, channelId) => remove(channelPath(access, channelId), access.token),

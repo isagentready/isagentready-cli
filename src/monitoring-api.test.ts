@@ -213,6 +213,27 @@ describe("an answer that contradicts itself", () => {
     await expect(setup({ status, body }).api.getStatus(access)).rejects.toThrow();
   });
 
+  it("is not a pass when the body holds a failure without its conclusion", async () => {
+    const { conclusion: _broken, ...broken } = recorded.status_broken.body;
+    const { conclusion: _failed, ...failed } = recorded.status_failed.body;
+    const passed = recorded.status_passed.body;
+    const bodies = [
+      broken,
+      failed,
+      { ...passed, error: "failed" },
+      { ...passed, run_id: " " },
+      { ...passed, latest_run_at: "soon" },
+    ];
+    for (const body of bodies) {
+      expect(await errorOf(setup({ status: 200, body }).api.getStatus(access))).toBeInstanceOf(ApiResponseError);
+    }
+    // An exception of the policy accepts the violation, so this one is a pass.
+    const violations = [{ ...failed.violations[0], excepted: true }];
+    expect(await setup({ status: 200, body: { ...passed, violations } }).api.getStatus(access)).toMatchObject({
+      state: "passed",
+    });
+  });
+
   it("accepts a legacy run without a conclusion", async () => {
     const { run_id, generated_at, latest_run_at, next_run_at } = recorded.status_passed.body;
     const body = { schema_version: "1", run_id, generated_at, latest_run_at, next_run_at };
@@ -232,6 +253,11 @@ describe("an answer that contradicts itself", () => {
       setup({ status: 200, body: recorded.webhook.body }).api.createChannel(access, channel),
     ];
     for (const call of calls) expect(await errorOf(call)).toBeInstanceOf(ApiResponseError);
+  });
+
+  it("is not a comparison when it holds an error", async () => {
+    const body = { schema_version: "1", error: "failed" };
+    expect(await errorOf(setup({ status: 200, body }).api.getRunDiff(access, RUN))).toBeInstanceOf(ApiResponseError);
   });
 
   it("accepts the empty comparison of a run without a result", async () => {
@@ -260,5 +286,17 @@ describe("a new token or secret", () => {
     expect(error).toMatchObject({ status: 422 });
     const { message, code, details } = error as ApiError;
     expect(JSON.stringify([message, code, details])).not.toContain(TOKEN);
+  });
+
+  it("leaves a webhook secret and the private target out of an error", async () => {
+    const target = "https://hooks.example.net/private/path";
+    const body = {
+      error: "invalid",
+      message: `Cannot reach ${target}`,
+      details: { webhook_secret: ["test-webhook-secret"], management_token: "x", target: [`${target} is not allowed`] },
+    };
+    const input = { request_id: RUN, kind: "webhook" as const, target };
+    const error = (await errorOf(setup({ status: 422, body }).api.createChannel(access, input))) as ApiError;
+    expect(error).toMatchObject({ message: "Cannot reach [private]", details: "target [private] is not allowed" });
   });
 });

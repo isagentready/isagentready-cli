@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Command } from "commander";
-import { ApiError, ApiResponseError, ApiTransportError, getCheckpoint, isRecord } from "./api.js";
+import { ApiError, ApiResponseError, ApiTransportError, getCheckpoint } from "./api.js";
 import { EXIT } from "./checkpoints.js";
 import type { CommandError, CommandResult, ExitCode } from "./checkpoints.js";
 import { confirmChange, readStdin, requireConfirmation, reserveSecretFile, resolveAccess, resolveSiteId } from "./credentials.js";
@@ -28,7 +28,7 @@ import {
   formatSavedChannel,
 } from "./monitoring-format.js";
 import type { SavedChannel } from "./monitoring-format.js";
-import { ValidationError, redactTokens, validateCheckpointId, validateUrl, validateUuid } from "./validate.js";
+import { ValidationError, redactTokens, validateCheckpointId, validateUrl, validateUuid, withoutCredentials } from "./validate.js";
 
 export type OutputOptions = { json?: boolean; output?: string; fields?: string };
 type SiteOptions = OutputOptions & AccessOptions;
@@ -135,20 +135,6 @@ const failureOf = (error: unknown, notFound: string): { ok: false; error: Comman
   };
 };
 
-const CREDENTIAL_FIELDS = ["management_token", "webhook_secret"];
-
-/** The output of a command goes to logs. It never holds a credential, also when the server sends one more. */
-const withoutCredentials = <T>(data: T): T => {
-  const clean = (item: unknown): unknown => {
-    if (typeof item === "string") return redactTokens(item);
-    if (Array.isArray(item)) return item.map(clean);
-    if (!isRecord(item)) return item;
-    const entries = Object.entries(item).filter(([key]) => !CREDENTIAL_FIELDS.includes(key));
-    return Object.fromEntries(entries.map(([key, child]) => [key, clean(child)]));
-  };
-  return clean(data) as T;
-};
-
 /** Reads the token only when somebody can confirm the change. */
 const accessForChange = (options: ChangeOptions & AccessOptions): Promise<MonitoringAccess> => {
   requireConfirmation(options);
@@ -180,21 +166,23 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
 
   /**
    * Runs one command. `prepare` checks the input and asks for the confirmation. It gives the
-   * request, which runs behind the spinner.
+   * request, which runs behind the spinner. `keepPrivate` keeps a value out of the output.
    */
   const run = async <T>(
     options: OutputOptions,
     message: string,
-    prepare: (api: MonitoringApi) => Promise<() => Promise<T>>,
+    prepare: (api: MonitoringApi, keepPrivate: (value: string) => void) => Promise<() => Promise<T>>,
     text: (data: T) => string,
     result: { exitCode?: (data: T) => ExitCode; notFound?: string } = {}
   ): Promise<void> => {
     output.useOptions(options);
+    // The output goes to logs. It holds no credential, also when the server repeats one.
+    const privateValues: string[] = [];
     let outcome: CommandResult<T>;
     try {
-      const request = await prepare(createMonitoringApi());
+      const request = await prepare(createMonitoringApi(), (value) => privateValues.push(value));
       const data = await output.withSpinner(options, message, request);
-      outcome = { ok: true, data: withoutCredentials(data), exitCode: result.exitCode?.(data) };
+      outcome = { ok: true, data: withoutCredentials(data, privateValues) as T, exitCode: result.exitCode?.(data) };
     } catch (error) {
       outcome = failureOf(error, result.notFound ?? `${NOT_FOUND}.`);
     }
@@ -204,6 +192,7 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
   /** Makes the file before the request, and removes it when the request gives no secret. */
   const saveSecret = async <T>(
     path: string,
+    keepPrivate: (value: string) => void,
     request: () => Promise<{ data: T; secret: string | undefined }>
   ): Promise<T> => {
     const file = reserveSecretFile(path);
@@ -214,6 +203,7 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
       if (secret === undefined) {
         throw new Error("The server gave no secret. Make a new one with: monitor rotate-secret");
       }
+      keepPrivate(secret);
       file.write(secret);
       return answer.data;
     } catch (error) {
@@ -314,7 +304,7 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
       run(
         options,
         "Creating the monitor...",
-        async (api) => {
+        async (api, keepPrivate) => {
           const input = {
             url: validateUrl(url),
             ...(options.locale === undefined ? {} : { locale: oneOf(options.locale, LOCALES, "locale") }),
@@ -323,7 +313,7 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
           if (!path) throw new ValidationError("Use --token-file <path>. The server shows the token one time.");
           await confirmChange(`Create a monitor for ${input.url} and write its token to ${path}.`, options);
           return () =>
-            saveSecret(path, async () => {
+            saveSecret(path, keepPrivate, async () => {
               const { management_token: secret, ...claim } = await api.createSite(input);
               return { secret, data: { ...claim, token_file: path } };
             });
@@ -451,7 +441,7 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
         run<SavedChannel>(
           options,
           "Adding the channel...",
-          async (api) => {
+          async (api, keepPrivate) => {
             const kind = oneOf(kindInput, CHANNEL_KINDS, "channel kind");
             const path = options.secretFile;
             if (kind === "webhook" && !path) {
@@ -465,12 +455,13 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
             const access = await accessForChange(options);
             const target = (targetInput === "-" ? await readStdin() : targetInput).trim();
             if (!target) throw new ValidationError("The target is empty.");
+            keepPrivate(target);
             // The question leaves the target out: a webhook URL can hold a secret.
             await confirmChange(`Add one ${kind} channel to site ${access.siteId}.`, options);
             const create = () => api.createChannel(access, { request_id: requestId, kind, target });
             if (!path) return async () => ({ channel: (await create()).channel });
             return () =>
-              saveSecret(path, async () => {
+              saveSecret(path, keepPrivate, async () => {
                 const { channel, webhook_secret: secret } = await create();
                 return { secret, data: { channel, secret_file: path } };
               });
@@ -486,14 +477,14 @@ export const registerMonitorCommands = (program: Command, output: CommandOutput)
       run<SavedChannel>(
         options,
         "Making a new secret...",
-        async (api) => {
+        async (api, keepPrivate) => {
           const id = validateUuid(channelId, "channel ID");
           const path = options.secretFile;
           if (!path) throw new ValidationError("Use --secret-file <path>. The server shows the secret one time.");
           const access = await accessForChange(options);
           await confirmChange(`Replace the signing secret of channel ${id}. The old secret stops immediately.`, options);
           return () =>
-            saveSecret(path, async () => {
+            saveSecret(path, keepPrivate, async () => {
               const { channel, webhook_secret: secret } = await api.rotateChannelSecret(access, id);
               return { secret, data: { channel, secret_file: path } };
             });

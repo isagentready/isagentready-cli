@@ -420,7 +420,7 @@ program
       const cmd = schema.commands.find((c) => c.name === command);
       const group = schema.commands.filter((c) => c.name.startsWith(`${command} `));
       if (!cmd && group.length === 0) {
-        handleError(new Error(`Unknown command: ${redactTokens(command)}`), EXIT_VALIDATION);
+        handleError(new Error(`Unknown command: ${command}`), EXIT_VALIDATION);
         return;
       }
       console.log(JSON.stringify(cmd ?? { name: command, commands: group }, null, 2));
@@ -482,7 +482,9 @@ const handleError = (err: unknown, exitCode: number = EXIT_ERROR): void => {
 
 const exitWithError = (error: CommandError): void => printError(error.message, error.exitCode, error.retryAfter ?? null);
 
-const printError = (message: string, code: number, retryAfter: number | null): void => {
+const printError = (text: string, code: number, retryAfter: number | null): void => {
+  // A message can repeat a wrong argument, and that can be a token.
+  const message = redactTokens(text);
   if (isJsonMode(activeOutputOptions)) {
     console.error(
       JSON.stringify({

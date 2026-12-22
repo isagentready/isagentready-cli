@@ -172,6 +172,11 @@ describe("the token", () => {
       cli(["monitor", "site", "--token", TOKEN]),
       cli(["monitor", "site", "--site", TOKEN]),
       cli(["monitor", "diff", TOKEN]),
+      cli(["monitor", "set-policy", "--baseline", SCAN, "--require", TOKEN, "--yes"]),
+      cli(["monitor", "set-policy", "--baseline", SCAN, "--require", "1.1", "--exception", `${TOKEN},x,y`, "--yes"]),
+      cli(["monitor", "create", `https://[${TOKEN}`, "--token-file", secretPath, "--yes"]),
+      cli(["explain", TOKEN]),
+      cli(["schema", TOKEN]),
       cli(["monitor", TOKEN]),
       cli([TOKEN]),
     ]);
@@ -249,11 +254,12 @@ it("prints no credential that the server adds to an answer", async () => {
     ...recorded.site_channels.body,
     management_token: TOKEN,
     note: `Use ${TOKEN}`,
+    [TOKEN]: true,
     channels: [{ ...recorded.webhook.body.channel, webhook_secret: "test-webhook-secret" }],
   };
   const outcome = await cli(["monitor", "site"], { [`GET ${BASE}/${SITE}`]: { status: 200, body } });
   // The function cli() checks the output for a token and a secret.
-  expect(jsonOf(outcome)).toEqual({ ...recorded.site.body, ...recorded.site_channels.body, note: "Use [token]", channels: [recorded.webhook.body.channel] });
+  expect(jsonOf(outcome)).toEqual({ ...recorded.site.body, ...recorded.site_channels.body, note: "Use [token]", "[token]": true, channels: [recorded.webhook.body.channel] });
 });
 
 describe("monitor create", () => {
@@ -374,6 +380,20 @@ describe("the other changes with --yes", () => {
     expect(jsonOf(outcome)).toEqual({ channel: recorded.webhook.body.channel, secret_file: secretPath });
     expect(readFileSync(secretPath, "utf8")).toBe("test-webhook-secret\n");
     expect(outcome.sent[0]?.body).toEqual({ request_id: RUN, kind: "webhook", target: "https://hooks.example.net/in" });
+  });
+
+  it("add-channel does not print a private target or a new secret that the server repeats", async () => {
+    const target = "https://hooks.example.net/private/path";
+    const path = `POST ${BASE}/${SITE}/channels`;
+    const channel = { ...recorded.webhook.body.channel, target, note: "test-webhook-secret" };
+    const args = ["monitor", "add-channel", "webhook", "-", "--yes", "--secret-file"];
+    const [refused, added] = await Promise.all([
+      cli([...args, `${secretPath}-1`], { [path]: { status: 422, body: { message: `Bad ${target}` } } }, { stdin: target }),
+      cli([...args, `${secretPath}-2`], { [path]: { status: 201, body: { ...recorded.webhook.body, channel } } }, { stdin: target }),
+    ]);
+    expect([refused.code, added.code]).toEqual([1, 0]);
+    expect(refused.stderr + added.stdout + added.stderr).not.toContain("private/path");
+    expect(readFileSync(`${secretPath}-2`, "utf8")).toBe("test-webhook-secret\n");
   });
 
   it("add-channel needs a file for a webhook and none for an e-mail", async () => {

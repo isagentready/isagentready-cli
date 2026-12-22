@@ -629,9 +629,12 @@ const detailsText = (details: unknown): string | null => {
   return fields.length > 0 ? fields.join("; ") : null;
 };
 
-/** The error of a response with an error status. */
-export const apiErrorOf = async (response: Response): Promise<ApiError> => {
-  const body = (await response.json().catch(() => null)) as {
+/** The error of a response with an error status. `clean` can change the body before the error reads it. */
+export const apiErrorOf = async (
+  response: Response,
+  clean: (body: unknown) => unknown = (body) => body
+): Promise<ApiError> => {
+  const body = clean(await response.json().catch(() => null)) as {
     error?: string;
     message?: string;
     detail?: string;

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.5.0](https://github.com/isagentready/isagentready-cli/compare/v0.4.1...v0.5.0) (2026-12-22)
+
 ### Breaking Changes
 
 These changes apply to the types of `isagentready/sdk`. The old types did not match the server answers.

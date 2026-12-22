@@ -58,7 +58,7 @@ export interface Aggregate {
 
 export interface Failure {
   reason_code: string;
-  message: string;
+  message: string | null;
   observed: Record<string, unknown>;
   expected: string | null;
 }
@@ -116,7 +116,7 @@ export interface Checkpoint
   status: CheckpointStatus;
   score: number;
   max_score: number;
-  details: string;
+  details: string | null;
   recommendation?: string | null;
   why?: string;
   code_example?: string;
@@ -275,9 +275,10 @@ export interface ReportCheckpoint {
   legacy_ids: string[];
   name: string;
   role: ReportRole;
-  status: string;
+  status: CheckpointStatus | "not_measured";
   score: number | null;
   max_score: number | null;
+  /** False for a checkpoint that does not apply to the site, and for each `role` without points. */
   applicable: boolean;
   details: string | null;
   recommendation: string | null;
@@ -345,7 +346,12 @@ export interface ScanReport {
   overall_score: number | null;
   letter_grade: string | null;
   grade_bands: GradeBand[];
-  access_gate: { passed: boolean | null; blocker: GateMessage | null; remedy: GateMessage | null };
+  access_gate: {
+    passed: boolean | null;
+    checkpoint: ReportCheckpoint | null;
+    blocker: GateMessage | null;
+    remedy: GateMessage | null;
+  };
   categories: HeadlineCategory[];
   panels: ReportPanel[];
   issues: ReportIssue[];
@@ -533,19 +539,66 @@ export const isScanResult = (value: unknown): value is ScanResult =>
     (typeof value.retry_after === "number" &&
       Number.isFinite(value.retry_after) && value.retry_after >= 0));
 
+type Check = (value: unknown) => boolean;
+
+const isText: Check = (value) => typeof value === "string";
+const optional = (check: Check): Check => (value) => value === undefined || value === null || check(value);
+const listOf = (check: Check): Check => (value) => Array.isArray(value) && value.every(check);
+const shape = (fields: Record<string, Check>): Check => (value) =>
+  isRecord(value) && Object.entries(fields).every(([key, check]) => check(value[key]));
+
+const isAmount: Check = (value) => typeof value === "number" && Number.isFinite(value);
+const isReportCheckpoint = shape({
+  checkpoint_id: isText,
+  legacy_ids: listOf(isText),
+  name: isText,
+  role: isText,
+  status: isText,
+  score: optional(isAmount),
+  max_score: optional(isAmount),
+  applicable: (value) => typeof value === "boolean",
+  details: optional(isText),
+  stage: optional(isText),
+  strength: optional(isText),
+  fix: optional(shape({ summary: isText, steps: listOf(shape({ order: isAmount, action: isText })) })),
+  verify: optional(shape({ command: optional(isText) })),
+});
+const isGateMessage = shape({ message: shape({ text: isText }) });
+const isReportShape = shape({
+  id: isText,
+  domain: isText,
+  outcome: shape({ status: isText, reason: optional(isText) }),
+  access_gate: shape({
+    checkpoint: optional(isReportCheckpoint),
+    blocker: optional(isGateMessage),
+    remedy: optional(isGateMessage),
+  }),
+  categories: listOf(
+    shape({
+      label: isText,
+      state: isText,
+      weight: isAmount,
+      percentage: optional(isAmount),
+      unavailable_reason: optional(isText),
+      checkpoints: listOf(isReportCheckpoint),
+    })
+  ),
+  panels: listOf(shape({ label: isText, checkpoints: listOf(isReportCheckpoint) })),
+  issues: listOf(
+    shape({
+      checkpoint_id: isText,
+      name: isText,
+      status: isText,
+      stage: optional(isText),
+      strength: optional(isText),
+      recommendation: optional(isText),
+      score_impact: optional(shape({ score_delta: isAmount, exact_score_delta: isAmount })),
+    })
+  ),
+});
+
 /** Checks the parts of a report that a client reads without a further check. */
-export const isScanReport = (value: unknown): value is ScanReport =>
-  isRecord(value) &&
-  typeof value.id === "string" &&
-  typeof value.domain === "string" &&
-  isRecord(value.outcome) &&
-  isRecord(value.access_gate) &&
-  [value.categories, value.panels].every(
-    (groups) =>
-      Array.isArray(groups) &&
-      groups.every((group: unknown) => isRecord(group) && Array.isArray(group.checkpoints))
-  ) &&
-  Array.isArray(value.issues);
+export const isScanReport = (value: unknown): value is ScanReport => isReportShape(value);
 
 /** Builds an isolated transport while retaining the CLI's existing API. */
 export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient => {

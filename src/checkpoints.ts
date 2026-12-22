@@ -19,6 +19,7 @@ import type {
   CheckpointStatus,
   Failure,
   MethodologyDocument,
+  ReportCheckpoint,
   TrainingExposureCheck,
   ScanReport,
   ScanResult,
@@ -107,6 +108,47 @@ export const filterFailing = (scan: ScanResult): ScanResult => {
     .map((category) => ({ ...category, checkpoints: (category.checkpoints ?? []).filter(isFailing) }))
     .filter((category) => category.checkpoints.length > 0);
   return { ...scan, categories };
+};
+
+const POINT_ROLES: readonly string[] = ["headline", "bonus"];
+
+/**
+ * True when a checkpoint of report 4.0 does not apply to the site. A checkpoint without points
+ * also has `applicable: false` there, but its status is a measured result.
+ */
+export const doesNotApply = (cp: Pick<ReportCheckpoint, "applicable" | "role">): boolean =>
+  !cp.applicable && POINT_ROLES.includes(cp.role);
+
+const reportCheckpoints = (report: ScanReport | null): ReportCheckpoint[] =>
+  report === null
+    ? []
+    : [
+        ...(report.access_gate.checkpoint ? [report.access_gate.checkpoint] : []),
+        ...[...report.categories, ...report.panels].flatMap((group) => group.checkpoints),
+      ];
+
+/**
+ * Adds two facts to the checkpoints of a scan: the stable id in `checkpoint_id`, also when the server
+ * sends it only in `id`, and `applicable: false` from report 4.0, which decides what counts in the score.
+ */
+const withReport = (scan: ScanResult, report: ScanReport | null): ScanResult => {
+  if (!scan.categories) return scan;
+  const excluded = new Set(reportCheckpoints(report).filter(doesNotApply).map((cp) => cp.checkpoint_id));
+  const complete = (cp: Checkpoint): Checkpoint => {
+    const stableId = stableIdOf(cp);
+    return {
+      ...cp,
+      ...(isStableId(cp.id) && cp.checkpoint_id == null ? { checkpoint_id: cp.id } : {}),
+      ...(stableId !== null && excluded.has(stableId) ? { applicable: false } : {}),
+    };
+  };
+  return {
+    ...scan,
+    categories: scan.categories.map((category) => ({
+      ...category,
+      checkpoints: (category.checkpoints ?? []).map(complete),
+    })),
+  };
 };
 
 /** A host name with an optional port. No shell metacharacters, no leading hyphen. */
@@ -231,14 +273,39 @@ const notCompleted = (scan: ScanResult, domain: string): { ok: false; error: Com
   return fail(`Scan for ${domain} is ${scan.status}. Run: isagentready scan ${domain}`, EXIT.ERROR);
 };
 
+/** The server has no report 4.0 for the scan. */
+const NO_REPORT_STATUSES = [404, 409];
+
+/** Gets report 4.0 for a scan whose categories have no weight (methodology 2027-01). Null for another scan. */
+const fetchReport = async (scan: ScanResult): Promise<ScanReport | null> => {
+  if (scan.status !== "completed" || (scan.categories ?? []).some((category) => category.weight > 0)) return null;
+  try {
+    const report = await getScanReport(scan.domain);
+    return report.id === scan.id ? report : null;
+  } catch (err) {
+    if (err instanceof ApiError && NO_REPORT_STATUSES.includes(err.status)) return null;
+    throw err;
+  }
+};
+
+interface FetchedScan {
+  ok: true;
+  scan: ScanResult;
+  report: ScanReport | null;
+  domain: string;
+}
+
 const fetchScan = async (
   domain: string,
   failing: boolean
-): Promise<{ ok: true; scan: ScanResult; domain: string } | { ok: false; error: CommandError }> => {
+): Promise<FetchedScan | { ok: false; error: CommandError }> => {
   try {
     const cleanDomain = validateDomain(domain);
     const scan = await getScanResults(cleanDomain, { failing, contract: true });
-    return notCompleted(scan, cleanDomain) ?? { ok: true, scan, domain: cleanDomain };
+    const unfinished = notCompleted(scan, cleanDomain);
+    if (unfinished) return unfinished;
+    const report = await fetchReport(scan);
+    return { ok: true, scan: withReport(scan, report), report, domain: cleanDomain };
   } catch (err) {
     return toFailure(err);
   }
@@ -267,8 +334,9 @@ const scanContext = (scan: ScanResult, domain: string): Omit<CheckpointInScan, "
 const definitionOf = async (id: string): Promise<CheckpointDefinition | null> => {
   try {
     return await getCheckpoint(id);
-  } catch {
-    return null;
+  } catch (err) {
+    if (isNotFound(err)) return null;
+    throw err;
   }
 };
 
@@ -283,33 +351,47 @@ const absenceReason = (definition: CheckpointDefinition, scan: ScanResult): stri
 
 type Located = { ok: true; checkpoint: Checkpoint } | { ok: false; error: CommandError };
 
-/**
- * Finds a checkpoint in a scan. For an id that is not in the scan, the catalog gives
- * the other id of the checkpoint, or the checkpoint that replaced it.
- */
-const locateCheckpoint = async (scan: ScanResult, id: string, domain: string): Promise<Located> => {
-  const direct = findCheckpoint(scan, id);
-  if (direct) return { ok: true, checkpoint: direct };
-  const missing = `No checkpoint ${id} in the scan result for ${domain}.`;
-  const definition = await definitionOf(id);
-  if (!definition) return fail(missing, EXIT.NOT_FOUND);
-  const others = [definition.id, definition.legacy_id, definition.lifecycle?.replaced_by];
-  for (const other of others) {
-    const checkpoint = other ? findCheckpoint(scan, other) : null;
-    if (checkpoint) return { ok: true, checkpoint };
+/** Finds the first of the ids. Report 4.0 lists all ids of a checkpoint, also the retired ones. */
+const findAny = (
+  { scan, report }: FetchedScan,
+  ids: ReadonlyArray<string | null | undefined>
+): Checkpoint | null => {
+  for (const id of ids) {
+    if (!id) continue;
+    const listed = reportCheckpoints(report).find((cp) => cp.checkpoint_id === id || cp.legacy_ids.includes(id));
+    for (const known of [id, ...(listed ? [listed.checkpoint_id, ...listed.legacy_ids] : [])]) {
+      const checkpoint = findCheckpoint(scan, known);
+      if (checkpoint) return checkpoint;
+    }
   }
-  return fail(`${missing}${absenceReason(definition, scan)}`, EXIT.NOT_FOUND);
+  return null;
 };
 
 /**
- * Gets report 4.0 for a scan whose categories have no weight (methodology 2027-01).
- * The report only adds detail to the text output, so a failed request gives null.
+ * Finds a checkpoint in a scan. For an id that is not in the scan or its report, the catalog
+ * gives the other id of the checkpoint, or the checkpoint that replaced it.
  */
-export const headlineReport = async (scan: ScanResult): Promise<ScanReport | null> => {
-  if (scan.status !== "completed" || (scan.categories ?? []).some((category) => category.weight > 0)) return null;
+const locateCheckpoint = async (fetched: FetchedScan, id: string): Promise<Located> => {
+  const { scan, domain } = fetched;
+  const direct = findAny(fetched, [id]);
+  if (direct) return { ok: true, checkpoint: direct };
+  const missing = `No checkpoint ${id} in the scan result for ${domain}.`;
+  let definition: CheckpointDefinition | null;
   try {
-    const report = await getScanReport(scan.domain);
-    return report.id === scan.id ? report : null;
+    definition = await definitionOf(id);
+  } catch (err) {
+    return toFailure(err);
+  }
+  if (!definition) return fail(missing, EXIT.NOT_FOUND);
+  const checkpoint = findAny(fetched, [definition.id, definition.legacy_id, definition.lifecycle?.replaced_by]);
+  if (checkpoint) return { ok: true, checkpoint };
+  return fail(`${missing}${absenceReason(definition, scan)}`, EXIT.NOT_FOUND);
+};
+
+/** Report 4.0 for the text output of a scan. Null when the server has none, or when the request fails. */
+export const headlineReport = async (scan: ScanResult): Promise<ScanReport | null> => {
+  try {
+    return await fetchReport(scan);
   } catch {
     return null;
   }
@@ -327,7 +409,7 @@ export const runResultsCheckpoint = async (domain: string, id: string): Promise<
   const fetched = await fetchScan(domain, false);
   if (!fetched.ok) return fetched;
 
-  const located = await locateCheckpoint(fetched.scan, cleanId, fetched.domain);
+  const located = await locateCheckpoint(fetched, cleanId);
   if (!located.ok) return located;
   return { ok: true, data: { ...scanContext(fetched.scan, fetched.domain), checkpoint: located.checkpoint } };
 };
@@ -427,7 +509,7 @@ export const runVerify = async (
   const fetched = await fetchScan(cleanDomain, false);
   if (!fetched.ok) return fetched;
 
-  const located = await locateCheckpoint(fetched.scan, cleanId, cleanDomain);
+  const located = await locateCheckpoint(fetched, cleanId);
   if (!located.ok) return located;
   const cp = located.checkpoint;
 
@@ -451,7 +533,7 @@ export const runVerify = async (
       passed,
       outcome,
       failure: cp.failure ?? null,
-      details: cp.details,
+      details: cp.details ?? "",
       verify_source: found?.source ?? null,
       verify,
       command_executed: false,

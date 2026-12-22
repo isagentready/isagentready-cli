@@ -351,7 +351,7 @@ describe("runResultsCheckpoint", () => {
   });
 
   it("exits with not found when the scan has no such checkpoint", async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(scanContract));
+    mockFetch.mockResolvedValueOnce(jsonResponse(scanContract)).mockResolvedValueOnce(jsonResponse({ detail: "not found" }, 404));
 
     const result = await runResultsCheckpoint("example.com", "ia.nope");
 
@@ -362,21 +362,113 @@ describe("runResultsCheckpoint", () => {
   });
 });
 
+/** Answers each request by its path, so a test does not depend on the request order. */
+const serve = (routes: Record<string, () => Response>): void => {
+  mockFetch.mockImplementation((url: string) => {
+    const route = Object.keys(routes).find((path) => String(url).includes(path));
+    return Promise.resolve(route ? routes[route]!() : jsonResponse({ detail: "not found" }, 404));
+  });
+};
+const SCAN = "/api/v1/scan/";
+const REPORT = "/report";
+const CATALOG = "/checkpoints/";
+
 describe("a scan under methodology 2027-01", () => {
+  const withCheckpoints = (...checkpoints: object[]): object => ({
+    ...scan2027,
+    categories: [{ ...scan2027.categories[0], checkpoints }],
+  });
+  const openapi = {
+    id: "4.5",
+    checkpoint_id: "ia.openapi",
+    name: "OpenAPI",
+    status: "fail",
+    score: 0,
+    max_score: 20,
+    details: null,
+    applicable: true,
+  };
+
   it.each(["ia.robots-txt", "1.1", "ia.semantic-structure", "ia.trust-pages"])(
     "finds %s without a catalog request",
     async (id) => {
-      mockFetch.mockResolvedValueOnce(jsonResponse(scan2027));
+      serve({ [SCAN]: () => jsonResponse(scan2027), [REPORT]: () => jsonResponse(report2027) });
 
       const result = await runResultsCheckpoint("example.com", id);
 
       expect(result.ok && [stableIdOf(result.data.checkpoint), legacyIdOf(result.data.checkpoint)]).toContain(id);
-      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(requestedUrls().some((url) => url.includes(CATALOG))).toBe(false);
     }
   );
 
+  it("reads from the report that a failing checkpoint does not apply to the site", async () => {
+    serve({ [SCAN]: () => jsonResponse(withCheckpoints(openapi)), [REPORT]: () => jsonResponse(report2027) });
+
+    expect(await runVerify("ia.openapi", "example.com")).toMatchObject({
+      ok: true,
+      data: { status: "fail", outcome: "not_applicable" },
+      exitCode: EXIT.SUCCESS,
+    });
+    expect(await runResultsFailing("example.com")).toMatchObject({ ok: true, data: { categories: [] } });
+  });
+
+  it("keeps the measured fail of a checkpoint without points", async () => {
+    const hsts = { ...openapi, id: "5.3", checkpoint_id: "ia.hsts", name: "HSTS" };
+    serve({ [SCAN]: () => jsonResponse(withCheckpoints(hsts)), [REPORT]: () => jsonResponse(report2027) });
+
+    expect(await runVerify("ia.hsts", "example.com")).toMatchObject({ ok: true, exitCode: EXIT.CHECK_FAILED });
+  });
+
+  it("does not guess when the report request fails, and uses the scan when no report exists", async () => {
+    const scan = (): Response => jsonResponse(withCheckpoints(openapi));
+    serve({ [SCAN]: scan, [REPORT]: () => jsonResponse({ detail: "busy" }, 503) });
+    expect(await runVerify("ia.openapi", "example.com")).toMatchObject({ ok: false, error: { exitCode: EXIT.ERROR } });
+
+    serve({ [SCAN]: scan, [REPORT]: () => jsonResponse({ detail: "report_contract_v3" }, 409) });
+    expect(await runVerify("ia.openapi", "example.com")).toMatchObject({ ok: true, exitCode: EXIT.CHECK_FAILED });
+  });
+
+  it.each(["1.10", "te.6", "ia.content-usage"])("finds %s under its other id with the report", async (id) => {
+    const exposure = { id: "te.6", name: "Content-Usage preferences", status: "not_found", details: "None." };
+    serve({
+      [SCAN]: () => jsonResponse({ ...scan2027, training_exposure: { checks: [exposure] } }),
+      [REPORT]: () => jsonResponse(report2027),
+    });
+
+    expect(await runResultsCheckpoint("example.com", id)).toMatchObject({
+      ok: true,
+      data: { checkpoint: { id: "te.6", exposure_status: "not_found" } },
+    });
+  });
+
+  it("reports a failed catalog request as an error, not as an unknown checkpoint", async () => {
+    serve({
+      [SCAN]: () => jsonResponse(scan2027),
+      [REPORT]: () => jsonResponse(report2027),
+      [CATALOG]: () => jsonResponse({ detail: "busy" }, 503),
+    });
+
+    expect(await runVerify("3.4", "example.com")).toEqual({
+      ok: false,
+      error: { message: "busy", exitCode: EXIT.ERROR },
+    });
+  });
+
+  it("gives each failing checkpoint its stable id in checkpoint_id", async () => {
+    serve({ [SCAN]: () => jsonResponse(scan2027), [REPORT]: () => jsonResponse(report2027) });
+
+    const result = await runResultsFailing("example.com");
+
+    const ids = result.ok && result.data.categories?.flatMap((c) => c.checkpoints.map((cp) => cp.checkpoint_id));
+    expect(ids).toEqual(["ia.webmcp-declarative", "ia.semantic-structure", "ia.trust-pages"]);
+  });
+
   it.each(["3.4", "ia.landmarks-aria"])("follows %s to the checkpoint that replaced it", async (id) => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(scan2027)).mockResolvedValueOnce(jsonResponse(retired));
+    serve({
+      [SCAN]: () => jsonResponse(scan2027),
+      [REPORT]: () => jsonResponse(report2027),
+      [CATALOG]: () => jsonResponse(retired),
+    });
 
     const result = await runVerify(id, "example.com");
 
@@ -389,9 +481,11 @@ describe("a scan under methodology 2027-01", () => {
 
   it("says that a methodology retired a checkpoint without a replacement in the scan", async () => {
     const lifecycle = { ...retired.lifecycle, replaced_by: null };
-    mockFetch
-      .mockResolvedValueOnce(jsonResponse(scan2027))
-      .mockResolvedValueOnce(jsonResponse({ ...retired, lifecycle }));
+    serve({
+      [SCAN]: () => jsonResponse(scan2027),
+      [REPORT]: () => jsonResponse(report2027),
+      [CATALOG]: () => jsonResponse({ ...retired, lifecycle }),
+    });
 
     const result = await runVerify("3.4", "example.com");
 
@@ -569,7 +663,7 @@ describe("runVerify", () => {
   });
 
   it("exits with not found for an id that is not in the scan", async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(scanContract));
+    mockFetch.mockResolvedValueOnce(jsonResponse(scanContract)).mockResolvedValueOnce(jsonResponse({ detail: "not found" }, 404));
 
     const result = await runVerify("ia.nope", "example.com");
 

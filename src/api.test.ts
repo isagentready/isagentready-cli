@@ -478,4 +478,15 @@ describe("getScanReport", () => {
 
     await expect(getScanReport("example.com")).rejects.toThrow("Unexpected report response");
   });
+
+  it.each([
+    ["an issue that is not an object", { issues: [null] }],
+    ["a checkpoint without ids", { categories: [{ ...report.categories[0], checkpoints: [{ name: "x" }] }] }],
+    ["a blocker without a text", { access_gate: { ...report.access_gate, blocker: { message: null } } }],
+    ["an outcome without a status", { outcome: {} }],
+  ])("rejects %s", async (_name, part) => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ ...report, ...part }));
+
+    await expect(getScanReport("example.com")).rejects.toThrow("Unexpected report response");
+  });
 });

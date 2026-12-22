@@ -17,7 +17,7 @@ import type {
   ScoringDocument,
   Verify,
 } from "./api.js";
-import { fillPlaceholders, isFailing, legacyIdOf, stableIdOf } from "./checkpoints.js";
+import { doesNotApply, fillPlaceholders, isFailing, legacyIdOf, stableIdOf } from "./checkpoints.js";
 import type { VerifyReport } from "./checkpoints.js";
 
 const bold = (s: string): string => `\x1b[1m${s}\x1b[0m`;
@@ -131,29 +131,45 @@ const verboseCheckpointLines = (cp: Checkpoint, domain: string): string[] => {
   return lines;
 };
 
-const percentLine = (percentage: number, label: string, weight: number | null): string =>
-  `  ${scoreBar(percentage, 100, 15)} ${pad(scoreColor(percentage)(`${percentage}%`), 12)} ${white(label)}${weight === null ? "" : ` ${dim(`(${weight}% weight)`)}`}`;
+const percentLine = (percentage: number, label: string, weight: number): string =>
+  `  ${scoreBar(percentage, 100, 15)} ${pad(scoreColor(percentage)(`${percentage}%`), 12)} ${white(label)} ${dim(`(${weight}% weight)`)}`;
+
+/** Why a scan or a category has no score. The access reasons have their own text in the report. */
+const UNAVAILABLE_REASONS: Record<string, string> = {
+  checker_failed: "a check could not finish",
+  contract_violation: "the scanner gave a result that is not valid",
+  not_measured: "too few checks gave a result",
+  no_applicable_evidence: "no check applies to this site",
+};
+
+const reasonText = (reason: string | null): string => {
+  const text = reason === null ? undefined : UNAVAILABLE_REASONS[reason];
+  return text === undefined ? "" : `: ${text}`;
+};
 
 const headlineLine = (category: HeadlineCategory): string => {
   if (category.state === "scored" && category.percentage !== null) {
     return percentLine(category.percentage, category.label, category.weight);
   }
-  const state = category.state === "not_applicable" ? "not applicable" : "score unavailable";
+  const state = category.state === "not_applicable" ? "not applicable" : `score unavailable${reasonText(category.unavailable_reason)}`;
   return `  ${white(category.label)} ${dim(state)}`;
 };
 
 const reportCheckpointLines = (cp: ReportCheckpoint, domain: string): string[] => {
+  const measured = !doesNotApply(cp) && cp.status !== "not_measured";
   const points = cp.score === null || cp.max_score === null ? "" : ` ${dim(`${cp.score}/${cp.max_score}`)}`;
   const tags = [cp.checkpoint_id, cp.stage?.toUpperCase(), cp.strength].filter(Boolean).join(TAG_SEPARATOR);
-  const lines = [`    ${statusIcon(cp.applicable ? cp.status : "skip")} ${cp.name}${points}  ${dim(tags)}`];
+  const lines = [`    ${statusIcon(measured ? cp.status : "skip")} ${cp.name}${points}  ${dim(tags)}`];
   if (cp.details) lines.push(`      ${dim(truncate(cp.details, 80))}`);
-  if (cp.applicable && (cp.status === "fail" || cp.status === "partial")) {
+  if (measured && (cp.status === "fail" || cp.status === "partial")) {
     lines.push(...fixLines(cp.fix ?? undefined, cp.verify ?? undefined, domain, "      "));
   }
   return lines;
 };
 
 const MAX_RECOMMENDATIONS = 5;
+
+const gainOf = (issue: ReportIssue): number => issue.score_impact?.exact_score_delta ?? 0;
 
 const issueLines = (issue: ReportIssue): string[] => {
   const tags = [issue.checkpoint_id, issue.stage?.toUpperCase(), issue.strength].filter(Boolean).join(TAG_SEPARATOR);
@@ -172,10 +188,17 @@ const reportLines = (report: ScanReport, verbose: boolean): string[] => {
     if (remedy) lines.push(`    ${remedy.message.text}`);
     lines.push("");
   }
+  if (report.outcome.status !== "scored" && !blocker) {
+    lines.push(`  ${yellow("!")} This scan has no score${reasonText(report.outcome.reason)}.`);
+    lines.push(`    ${dim(`Start a new scan: isagentready scan ${report.domain}`)}`, "");
+  }
   const checkpointLines = (checkpoints: ReportCheckpoint[]): string[] =>
     verbose && checkpoints.length > 0
       ? [...checkpoints.flatMap((cp) => reportCheckpointLines(cp, report.domain)), ""]
       : [];
+  if (verbose && report.access_gate.checkpoint) {
+    lines.push(bold("  Access gate"), "", ...checkpointLines([report.access_gate.checkpoint]));
+  }
   lines.push(bold("  Categories"), "");
   for (const category of report.categories) {
     lines.push(headlineLine(category), ...checkpointLines(category.checkpoints));
@@ -183,8 +206,9 @@ const reportLines = (report: ScanReport, verbose: boolean): string[] => {
   if (!verbose) {
     lines.push("");
     if (report.issues.length > 0) {
-      lines.push(bold("  Top recommendations"), "");
-      lines.push(...report.issues.slice(0, MAX_RECOMMENDATIONS).flatMap(issueLines), "");
+      const ranked = [...report.issues].sort((a, b) => gainOf(b) - gainOf(a));
+      lines.push(bold(ranked.some((issue) => gainOf(issue) > 0) ? "  Top recommendations" : "  Findings"), "");
+      lines.push(...ranked.slice(0, MAX_RECOMMENDATIONS).flatMap(issueLines), "");
     }
     return lines;
   }
@@ -214,16 +238,20 @@ export const formatScanResult = (
 
   if (report) return [...lines, ...reportLines(report, verbose), ...footerLines(scan)].join("\n");
 
-  if (scan.categories?.length) {
-    const weighted = scan.categories.some((cat) => cat.weight > 0);
-    lines.push(bold("  Categories"));
-    if (!weighted) lines.push(dim("  These evidence categories have no weight. The full report shows the scored categories."));
-    lines.push("");
+  const weighted = (scan.categories ?? []).some((cat) => cat.weight > 0);
+  if (scan.categories?.length && !weighted) {
+    lines.push(dim("  The scored categories are not available now. Run the command again, or open the full report."), "");
+  }
+
+  if (scan.categories?.length && (weighted || verbose)) {
+    lines.push(bold(weighted ? "  Categories" : "  Evidence"), "");
 
     for (const cat of scan.categories) {
-      if (typeof cat.score === "number") {
+      if (!weighted) {
+        lines.push(`  ${white(cat.label)}`);
+      } else if (typeof cat.score === "number") {
         const pct = cat.percentage ?? (cat.max_score > 0 ? Math.round((cat.score / cat.max_score) * 100) : 0);
-        lines.push(percentLine(pct, cat.label, weighted ? cat.weight : null));
+        lines.push(percentLine(pct, cat.label, cat.weight));
       } else {
         lines.push(`  ${white(cat.label)} ${dim("score unavailable")}`);
       }
@@ -241,7 +269,7 @@ export const formatScanResult = (
     }
   }
 
-  if (!verbose && scan.categories?.length) {
+  if (!verbose && weighted) {
     const fails = allCheckpoints(scan)
       .map((cp) => ({ cp, advice: cp.recommendation ?? cp.fix?.summary ?? null }))
       .filter((item): item is { cp: Checkpoint; advice: string } => item.cp.status === "fail" && item.advice != null)
@@ -285,7 +313,8 @@ export const formatFailingResult = (scan: ScanResult, verbose = false): string =
   for (const cp of failing) {
     const unscored = roleRank(cp) > 0 ? `${TAG_SEPARATOR}not in the score` : "";
     lines.push(`  ${statusIcon(cp.status)} ${cp.name}  ${dim(`${idTags(cp)}${unscored}`)}`);
-    lines.push(`    ${dim(truncate(cp.failure?.message ?? cp.details, MESSAGE_WIDTH))}`);
+    const message = cp.failure?.message ?? cp.details;
+    if (message) lines.push(`    ${dim(truncate(message, MESSAGE_WIDTH))}`);
     if (verbose) lines.push(...fixLines(cp.fix, cp.verify, scan.domain, "    "));
   }
   lines.push("", dim("  Details: isagentready explain <id>"), "");

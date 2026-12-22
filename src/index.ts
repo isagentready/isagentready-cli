@@ -18,7 +18,7 @@ import {
   spinner,
 } from "./format.js";
 import { validateDomain, validateUrl, ValidationError } from "./validate.js";
-import { isJsonMode, applyFieldMask } from "./output.js";
+import { isJsonMode, applyFieldMask, printable, printableData } from "./output.js";
 import {
   EXIT,
   headlineReport,
@@ -101,13 +101,13 @@ program
           if (json) {
             console.log(JSON.stringify(applyFieldMask(initial, options.fields), null, 2));
           } else {
-            console.log(`  Scan started for ${initial.domain}`);
-            console.log(`  Poll: isagentready results ${initial.domain}`);
+            console.log(`  Scan started for ${printable(initial.domain)}`);
+            console.log(`  Poll: isagentready results ${printable(initial.domain)}`);
           }
           return;
         }
 
-        const domain = initial.domain ?? url.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+        const domain = initial.domain ? printable(initial.domain) : url.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
         s?.update(`Scanning ${domain}...`);
 
         const result = await pollUntilComplete(
@@ -383,7 +383,7 @@ program
             console.log(JSON.stringify(result, null, 2));
           }
         } else {
-          console.log(formatRankings(result));
+          console.log(formatRankings(printableData(result)));
         }
       } catch (err) {
         s?.stop();
@@ -419,7 +419,8 @@ const outputResult = async (result: ScanResult, options: { verbose?: boolean } &
   if (isJsonMode(options)) {
     console.log(JSON.stringify(applyFieldMask(result, options.fields), null, 2));
   } else {
-    console.log(formatScanResult(result, options.verbose, await headlineReport(result)));
+    const report = printableData(await headlineReport(result));
+    console.log(formatScanResult(printableData(result), options.verbose, report));
   }
 };
 
@@ -447,7 +448,7 @@ const printResult = <T>(
   if (isJsonMode(options)) {
     console.log(JSON.stringify(applyFieldMask(toJson(result.data), options.fields), null, 2));
   } else {
-    console.log(text(result.data));
+    console.log(text(printableData(result.data)));
   }
   process.exitCode = result.exitCode ?? EXIT_SUCCESS;
 };
@@ -476,7 +477,7 @@ const printError = (message: string, code: number, retryAfter: number | null): v
       })
     );
   } else {
-    console.error(`\n  \x1b[31mError:\x1b[0m ${message}\n`);
+    console.error(`\n  \x1b[31mError:\x1b[0m ${printable(message)}\n`);
   }
 
   process.exit(code);
@@ -539,7 +540,7 @@ const RESULT_FIELDS = ["status", "score", "max_score", "applicable", "failure", 
 const SCAN_RESULT_OUTPUT: SchemaOutput = {
   type: "ScanResult",
   description:
-    "Server scan result, passed through. Checkpoints are in categories.checkpoints; checkpoint_id is the stable id. Under methodology 2027-01 the category weights are 0: read overall_score and issues. Contract fields are optional.",
+    "Server scan result, passed through. Checkpoints are in categories.checkpoints; checkpoint_id is the stable id. Under methodology 2027-01 the category weights are 0: read overall_score, and use GET /api/v2/scans/{domain}/report for the headline categories. Contract fields are optional.",
   fields: [
     "id",
     "domain",
@@ -719,7 +720,7 @@ const getSchema = (): {
       options: [
         { flags: "-p, --page <number>", description: "Page number", default: "1" },
         { flags: "-n, --per-page <number>", description: "Results per page", default: "25" },
-        { flags: "-g, --grade <range>", description: "Filter by grade range: high (score 75 or more), mid, low" },
+        { flags: "-g, --grade <range>", description: "Filter by grade range: high (score 75 or more), mid (60 to 74), low (below 60)" },
         { flags: "-s, --search <query>", description: "Search by domain" },
         { flags: "--sort <field>", description: "Sort: score_desc, score_asc, domain, newest", default: "score_desc" },
         ...OUTPUT_OPTIONS,

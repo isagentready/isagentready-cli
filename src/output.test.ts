@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { resolveOutputFormat, isJsonMode, applyFieldMask } from "./output.js";
+import { resolveOutputFormat, isJsonMode, applyFieldMask, printableData } from "./output.js";
 
 const withTTY = (isTTY: boolean | undefined, fn: () => void): void => {
   const original = process.stdout.isTTY;
@@ -10,6 +10,19 @@ const withTTY = (isTTY: boolean | undefined, fn: () => void): void => {
     Object.defineProperty(process.stdout, "isTTY", { value: original, writable: true, configurable: true });
   }
 };
+
+describe("printableData", () => {
+  it("removes escape sequences from each text and keeps lines, tabs and other values", () => {
+    const answer = {
+      details: "Title: \x1b]0;owned\x07\x1b[2J\u009b31mshop\x7f\r",
+      checkpoints: [{ code_example: "a:\n\tb\n", score: 5, applicable: true, failure: null }],
+    };
+    expect(printableData(answer)).toEqual({
+      details: "Title: ]0;owned[2J31mshop",
+      checkpoints: [{ code_example: "a:\n\tb\n", score: 5, applicable: true, failure: null }],
+    });
+  });
+});
 
 describe("resolveOutputFormat", () => {
   afterEach(() => {

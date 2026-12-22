@@ -111,7 +111,9 @@ isagentready results example.com --checkpoint ia.a2a-agent-card  # One checkpoin
 
 For a scan under methodology `2027-01`, the text output shows the four headline categories with their weights, and the findings with the largest gain first. `--verbose` puts the checkpoints that do not change the score in their own groups. A scan under an older methodology keeps its five categories and weights.
 
-The JSON output is the response of `GET /api/v1/scan/{domain}`. Its five `categories` hold the evidence. Their `weight` is 0 for a scan under methodology `2027-01`. Read `overall_score` and `issues`, or call `getScanReport` of the SDK for the headline categories.
+The JSON output is the response of `GET /api/v1/scan/{domain}`. Its five `categories` hold the evidence. Their `weight` is 0 for a scan under methodology `2027-01`. Its `issues` list the findings of all evidence, also the ones that do not change the score. For the headline categories and the gain of each finding, call `getScanReport` of the SDK or read `GET /api/v2/scans/{domain}/report`.
+
+For such a scan, `--failing`, `--checkpoint` and `verify` also read that report. It decides if a checkpoint applies to the site, so they need one more request.
 
 `--checkpoint` and `verify` accept each id of a checkpoint. When a methodology replaced a checkpoint, they show the checkpoint that replaced it.
 
@@ -211,8 +213,10 @@ Limit response size to stay within context windows:
 
 ```bash
 isagentready results example.com --fields domain,overall_score,letter_grade
-isagentready results example.com --failing --fields domain,categories.checkpoints.checkpoint_id,categories.checkpoints.failure
+isagentready results example.com --failing --fields domain,categories.checkpoints.checkpoint_id,categories.checkpoints.failure,categories.checkpoints.details
 ```
+
+`failure` is not present for each checkpoint. `details` always has a text or null.
 
 A dot path selects a nested field. A path step into an array applies the rest of the path to each element.
 

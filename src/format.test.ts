@@ -18,6 +18,7 @@ import {
 import type {
   ScanReport,
   ScanResult,
+  ScoreImpact,
   RankingsResponse,
   CheckpointList,
   CheckpointDefinition,
@@ -460,6 +461,7 @@ describe("formatScanResult under methodology 2027-01", () => {
       outcome: { status: "not_measurable", reason: "access_blocked" },
       access_gate: {
         passed: false,
+        checkpoint: null,
         blocker: { message: { text: "The homepage answered with a bot challenge." } },
         remedy: { message: { text: "Let verified agents fetch your public pages." } },
       },
@@ -481,10 +483,68 @@ describe("formatScanResult under methodology 2027-01", () => {
     expect(result).not.toContain("Top recommendations");
   });
 
-  it("shows no weight when the report is not available", () => {
+  it("invents no percentage and no ranking when the report is not available", () => {
     const result = strip(formatScanResult(scan2027));
-    expect(result).toContain("These evidence categories have no weight.");
-    expect(result).not.toContain("0% weight");
+    expect(result).toContain("The scored categories are not available now.");
+    expect(result).not.toContain("%");
+    expect(result).not.toContain("Top recommendations");
+
+    const verbose = strip(formatScanResult(scan2027, true));
+    expect(verbose).toContain("ia.semantic-structure");
+    expect(verbose).not.toMatch(/\d%/);
+  });
+
+  it("shows the measured status of a checkpoint without points, and the access gate", () => {
+    const result = strip(formatScanResult(scan2027, true, report));
+    expect(result).toMatch(/Access gate\n\n    ✓ HTTP bot accessibility/);
+    expect(result).toContain("✓ HTTPS  ia.https");
+    expect(result).toMatch(/✗ HSTS header  ia\.hsts[^\n]*\n[^\n]*\n      Fix /);
+    expect(result).toContain("○ OpenAPI / API documentation 0/20  ia.openapi");
+  });
+
+  it("says why a scan has no score, without a ranking", () => {
+    const incomplete: ScanReport = {
+      ...report,
+      outcome: { status: "incomplete", reason: "checker_failed" },
+      categories: report.categories.map((category) => ({
+        ...category,
+        state: "unavailable",
+        percentage: null,
+        unavailable_reason: "checker_failed",
+      })),
+      issues: report.issues.map((issue) => ({ ...issue, score_impact: null })),
+    };
+    const result = strip(formatScanResult(scan2027, false, incomplete));
+    expect(result).toContain("This scan has no score: a check could not finish.");
+    expect(result).toContain("Access and discovery score unavailable: a check could not finish");
+    expect(result).toContain("Findings");
+    expect(result).not.toContain("Top recommendations");
+  });
+
+  it("orders the recommendations by the gain that it shows", () => {
+    const [first, second] = report.issues;
+    const gain = (delta: number): ScoreImpact => ({
+      score_before: 52,
+      score_after: 52 + delta,
+      score_delta: delta,
+      exact_score_delta: delta,
+    });
+    const issues = [
+      { ...first!, score_impact: gain(6) },
+      { ...second!, score_impact: gain(7) },
+    ];
+    const result = strip(formatScanResult(scan2027, false, { ...report, issues }));
+    expect(result.indexOf("+7")).toBeGreaterThan(-1);
+    expect(result.indexOf("+7")).toBeLessThan(result.indexOf("+6"));
+  });
+
+  it("accepts a failing checkpoint without details", () => {
+    const [category] = scan2027.categories!;
+    const checkpoint = { ...category!.checkpoints[0]!, details: null, failure: null };
+    const result = strip(
+      formatFailingResult({ ...scan2027, categories: [{ ...category!, checkpoints: [checkpoint] }] })
+    );
+    expect(result).toContain("1 failing checkpoints");
   });
 
   it("keeps the weights and the server percentage of an older scan", () => {

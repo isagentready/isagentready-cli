@@ -2,8 +2,34 @@
 
 ## Unreleased
 
+### Breaking Changes
+
+These changes apply to the types of `isagentready/sdk`. The old types did not match the server answers.
+
+* `ScoringDocument` has `category_weights` and `grade_bands` with `min_score`. It had `categories` and bands with `min` and `max`. In its `checkpoints`, `max_score` can be null.
+* `CheckpointList` has `count`. It had `total`.
+* `ScanResult.stage_summary` is an object with the status counts of each stage. It was a list.
+* `Checkpoint.details` and `Failure.message` can be null.
+* `Client` has the new method `getScanReport`. Add it to your own implementation of this interface.
+
+### Features
+
+* show the four headline categories, the weight of each scored category and the largest gains in `scan` and `results` for a scan under methodology `2027-01`.
+* show why the scanner could not read a site, and the action that solves it.
+* add `getScanReport` to the SDK for report contract 4.0.
+
 ### Bug Fixes
 
+* remove control characters of server texts from the text output, so page content cannot send escape sequences to the terminal.
+* accept a methodology version without a day, such as `2027-01`, in `--version`.
+* show the category weights and grade bands in `methodology --scoring`.
+* read from report 4.0 if a checkpoint applies to the site, in `verify`, `results --failing` and `results --checkpoint`. `verify` exited 5 for a checkpoint that does not apply under methodology `2027-01`.
+* remove the findings that do not apply to the site from `issues` in `results --failing --json`.
+* exit 1, not 4, when the checkpoint catalog gives a server error or a rate limit.
+* print a failing checkpoint for which the server sends no details. The command stopped with an error.
+* find a checkpoint by its stable id in `verify` and `results --checkpoint`. The server sends this id in `checkpoint_id`.
+* follow a retired checkpoint id to the checkpoint that replaced it.
+* put the checkpoints that change the score first in `results --failing`.
 * end the fix loop in `CONTEXT.md` with `verify --rescan`, because a plain `verify` can read a cached scan from before the fix.
 * remove the stale version line from the `CONTEXT.md` front matter.
 

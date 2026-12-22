@@ -71,7 +71,8 @@ const STAGES = ["find", "read", "act"] as const;
 const STRENGTHS = ["MUST", "SHOULD", "MAY"] as const;
 const AR_PRACTICE = /^AR-(FIND|READ|ACT)-\d{2}$/;
 const CATEGORY = /^[a-z][a-z0-9_]{0,63}$/;
-const METHODOLOGY_VERSION = /^\d{4}-\d{2}-\d{2}$/;
+/** A month (`2027-01`), or a day for a version before 2027 (`2026-10-30`). */
+const METHODOLOGY_VERSION = /^\d{4}-\d{2}(-\d{2})?$/;
 
 /** Accepts a stable id (`ia.<slug>`) or a legacy id (`4.3` or `te.1`). */
 export const validateCheckpointId = (input: string): string => {
@@ -109,5 +110,5 @@ export const validateCategory = (input: string): string => {
 export const validateMethodologyVersion = (input: string): string => {
   const version = input.trim();
   if (METHODOLOGY_VERSION.test(version)) return version;
-  throw new ValidationError(`Invalid methodology version: ${input}. Use a date such as 2026-09-02.`);
+  throw new ValidationError(`Invalid methodology version: ${input}. Use a version such as 2027-01 or 2026-10-30.`);
 };

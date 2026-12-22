@@ -59,6 +59,8 @@ it does not certify report content or execute checkpoint verification commands.
 Unavailable scores remain `null`, distinct from measured zeroes.
 
 Use `getScanResults(domain, { contract: true })` to read a cached report.
+`getScanReport(domain)` reads the headline categories, their weights and the ranked
+findings of a scan under methodology `2027-01`. An older scan gives HTTP status 409.
 `listCheckpoints`, `getCheckpoint`, `getMethodology`,
 `getMethodologyChangelog`, `getMethodologyScoring` and `getRankings` read the
 public API. These calls need no API key. `getScanResults` accepts
@@ -107,6 +109,14 @@ isagentready results example.com --failing                       # Only fail and
 isagentready results example.com --checkpoint ia.a2a-agent-card  # One checkpoint (stable or legacy id)
 ```
 
+For a scan under methodology `2027-01`, the text output shows the four headline categories, the weight of each scored category, and the findings with the largest gain first. `--verbose` puts the checkpoints that do not change the score in their own groups. A scan under an older methodology keeps its five categories and weights.
+
+The JSON output is the response of `GET /api/v1/scan/{domain}`. Its five `categories` hold the evidence. Their `weight` is 0 for a scan under methodology `2027-01`. Its `issues` list the findings of all evidence, also the ones that do not change the score. For the headline categories and the gain of each finding, call `getScanReport` of the SDK or read `GET /api/v2/scans/{domain}/report`.
+
+For such a scan, `--failing`, `--checkpoint` and `verify` also read that report. It decides if a checkpoint applies to the site, so they need one more request. Without this report they exit 1.
+
+`--checkpoint` and `verify` accept each id of a checkpoint. When a methodology replaced a checkpoint, they show the checkpoint that replaced it.
+
 For failing checkpoints, the text output shows the stable id, the stage and the strength. `--verbose` adds the fix steps and the verify command.
 
 ### `isagentready checkpoints`
@@ -135,7 +145,7 @@ Show the versioned methodology. The scoring weights are a separate document.
 
 ```bash
 isagentready methodology                       # Current version, stages, latest change
-isagentready methodology --version 2026-09-02
+isagentready methodology --version 2027-01     # One version. An older one has a full date: 2026-10-30
 isagentready methodology --changelog
 isagentready methodology --scoring             # Category weights and grade bands
 ```
@@ -156,7 +166,7 @@ Browse the AI agent readiness leaderboard.
 ```bash
 isagentready rankings
 isagentready rankings --page 2 --per-page 10
-isagentready rankings --grade high                   # A/A+ only
+isagentready rankings --grade high                   # Score 75 or more: grade A or B
 isagentready rankings --search "example"
 isagentready rankings --sort newest --json
 isagentready rankings --page-all --fields domain,overall_score   # Stream all as NDJSON
@@ -203,8 +213,10 @@ Limit response size to stay within context windows:
 
 ```bash
 isagentready results example.com --fields domain,overall_score,letter_grade
-isagentready results example.com --failing --fields domain,categories.checkpoints.stable_id,categories.checkpoints.failure
+isagentready results example.com --failing --fields domain,categories.checkpoints.checkpoint_id,categories.checkpoints.failure,categories.checkpoints.details
 ```
+
+`failure` is not present for each checkpoint. `details` always has a text or null.
 
 A dot path selects a nested field. A path step into an array applies the rest of the path to each element.
 

@@ -16,7 +16,9 @@ import {
   formatVerifyReport,
 } from "./format.js";
 import type {
+  ScanReport,
   ScanResult,
+  ScoreImpact,
   RankingsResponse,
   CheckpointList,
   CheckpointDefinition,
@@ -33,6 +35,10 @@ import methodologyFixture from "./fixtures/methodology.json" with { type: "json"
 import changelogFixture from "./fixtures/changelog.json" with { type: "json" };
 import scoringFixture from "./fixtures/scoring.json" with { type: "json" };
 import scanContractFixture from "./fixtures/scan-contract.json" with { type: "json" };
+import reportFixture from "./fixtures/report-2027-01.json" with { type: "json" };
+import scan2026Fixture from "./fixtures/scan-2026-08-24.json" with { type: "json" };
+import scan2027Fixture from "./fixtures/scan-2027-01.json" with { type: "json" };
+import oldScoringFixture from "./fixtures/scoring-2026-10-30.json" with { type: "json" };
 import scanLegacyFixture from "./fixtures/scan-legacy.json" with { type: "json" };
 
 // Strip ANSI codes for easier assertions
@@ -411,10 +417,153 @@ describe("formatChangelog", () => {
 describe("formatScoring", () => {
   it("lists the category weights and grade bands", () => {
     const result = strip(formatScoring(scoringFixture as unknown as ScoringDocument));
-    expect(result).toContain("Scoring 2026-11-02");
-    expect(result).toContain("Agent Protocols");
-    expect(result).toContain("15%");
+    expect(result).toContain("Scoring 2027-01");
+    expect(result).toMatch(/Access and discovery +35%/);
+    expect(result).toMatch(/Agent interfaces +15%/);
+    for (const band of ["A   90-100", "B   75-89", "C   60-74", "D   40-59", "F   0-39"]) {
+      expect(result).toContain(band);
+    }
+  });
+
+  it("lists the weights and bands of an older version", () => {
+    const result = strip(formatScoring(oldScoringFixture as unknown as ScoringDocument));
+    expect(result).toMatch(/Agent Protocols +15%/);
     expect(result).toContain("A+  95-100");
+    expect(result).toContain("C   40-69");
+  });
+});
+
+describe("formatScanResult under methodology 2027-01", () => {
+  const scan2027 = scan2027Fixture as unknown as ScanResult;
+  const report = reportFixture as unknown as ScanReport;
+
+  it("shows the headline categories with their weights and the largest gains first", () => {
+    const result = strip(formatScanResult(scan2027, false, report));
+    expect(result).toMatch(/85% +Access and discovery \(35% weight\)/);
+    expect(result).toContain("Interaction not applicable");
+    expect(result).toContain("Semantic structure and landmarks  +9  ia.semantic-structure · READ · MUST");
+    expect(result).not.toContain("0% weight");
+    expect(result).not.toContain("WebMCP");
+  });
+
+  it("keeps the checkpoints without a score apart in the verbose text", () => {
+    const result = strip(formatScanResult(scan2027, true, report));
+    const [scored = "", rest = ""] = result.split("Not in the score");
+    expect(scored).toContain("ia.ai-crawler-directives");
+    expect(scored).not.toContain("ia.llms-txt");
+    expect(rest).toContain("Emerging practices");
+    expect(rest).toContain("ia.llms-txt");
+  });
+
+  it("shows the blocker and the remedy of a site that the scanner could not read", () => {
+    const blocked: ScanReport = {
+      ...report,
+      outcome: { status: "not_measurable", reason: "access_blocked" },
+      access_gate: {
+        passed: false,
+        checkpoint: null,
+        blocker: { message: { text: "The homepage answered with a bot challenge." } },
+        remedy: { message: { text: "Let verified agents fetch your public pages." } },
+      },
+      categories: report.categories.map((category) => ({
+        ...category,
+        state: "unavailable",
+        score: null,
+        percentage: null,
+        checkpoints: [],
+      })),
+      panels: [],
+      issues: [],
+    };
+    const result = strip(formatScanResult({ ...scan2027, overall_score: null, letter_grade: null }, false, blocked));
+    expect(result).toContain("Score unavailable");
+    expect(result).toContain("The homepage answered with a bot challenge.");
+    expect(result).toContain("Let verified agents fetch your public pages.");
+    expect(result).toContain("Access and discovery score unavailable");
+    expect(result).not.toContain("Top recommendations");
+  });
+
+  it("invents no percentage and no ranking when the report is not available", () => {
+    const result = strip(formatScanResult(scan2027));
+    expect(result).toContain("The scored categories are not available now.");
+    expect(result).not.toContain("%");
+    expect(result).not.toContain("Top recommendations");
+
+    const verbose = strip(formatScanResult(scan2027, true));
+    expect(verbose).toContain("ia.semantic-structure");
+    expect(verbose).not.toMatch(/\d%/);
+  });
+
+  it("shows the measured status of a checkpoint without points, and the access gate", () => {
+    const result = strip(formatScanResult(scan2027, true, report));
+    expect(result).toMatch(/Access gate\n\n    ✓ HTTP bot accessibility/);
+    expect(result).toContain("✓ HTTPS  ia.https");
+    expect(result).toMatch(/✗ HSTS header  ia\.hsts[^\n]*\n[^\n]*\n      Fix /);
+    expect(result).toContain("○ OpenAPI / API documentation 0/20  ia.openapi");
+  });
+
+  it("says why a scan has no score, without a ranking", () => {
+    const incomplete: ScanReport = {
+      ...report,
+      outcome: { status: "incomplete", reason: "checker_failed" },
+      categories: report.categories.map((category) => ({
+        ...category,
+        state: "unavailable",
+        percentage: null,
+        unavailable_reason: "checker_failed",
+      })),
+      issues: report.issues.map((issue) => ({ ...issue, score_impact: null })),
+    };
+    const result = strip(formatScanResult(scan2027, false, incomplete));
+    expect(result).toContain("This scan has no score: a check could not finish.");
+    expect(result).toContain("Access and discovery score unavailable: a check could not finish");
+    expect(result).toContain("The server gives this result again until 1 hour after the scan.");
+    expect(result).toContain("Findings");
+    expect(result).not.toContain("Top recommendations");
+
+    const blocker = { message: { text: "The homepage answered with a bot challenge." } };
+    const both = { ...incomplete, access_gate: { ...report.access_gate, blocker } };
+    const text = strip(formatScanResult(scan2027, false, both));
+    expect(text).toContain("The homepage answered with a bot challenge.");
+    expect(text).toContain("This scan has no score: a check could not finish.");
+  });
+
+  it("orders the recommendations by the gain that it shows", () => {
+    const [first, second] = report.issues;
+    const gain = (delta: number): ScoreImpact => ({
+      score_before: 52,
+      score_after: 52 + delta,
+      score_delta: delta,
+      exact_score_delta: delta,
+    });
+    const issues = [
+      { ...first!, score_impact: gain(6) },
+      { ...second!, score_impact: gain(7) },
+    ];
+    const result = strip(formatScanResult(scan2027, false, { ...report, issues }));
+    expect(result.indexOf("+7")).toBeGreaterThan(-1);
+    expect(result.indexOf("+7")).toBeLessThan(result.indexOf("+6"));
+  });
+
+  it("accepts a failing checkpoint without details", () => {
+    const [category] = scan2027.categories!;
+    const checkpoint = { ...category!.checkpoints[0]!, details: null, failure: null };
+    const result = strip(
+      formatFailingResult({ ...scan2027, categories: [{ ...category!, checkpoints: [checkpoint] }] })
+    );
+    expect(result).toContain("1 failing checkpoints");
+  });
+
+  it("keeps the weights and the server percentage of an older scan", () => {
+    const result = strip(formatScanResult(scan2026Fixture as unknown as ScanResult));
+    expect(result).toContain("50%");
+    expect(result).toContain("(30% weight)");
+  });
+
+  it("puts the failing checkpoints of the score before the others", () => {
+    const result = strip(formatFailingResult(filterFailing(scan2027)));
+    expect(result.indexOf("ia.semantic-structure")).toBeLessThan(result.indexOf("ia.webmcp-declarative"));
+    expect(result).toContain("ia.webmcp-declarative · ACT · SHOULD · not in the score");
   });
 });
 

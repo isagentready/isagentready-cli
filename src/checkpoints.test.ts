@@ -10,6 +10,7 @@ import {
   filterFailing,
   findCheckpoint,
   fillPlaceholders,
+  headlineReport,
   runCheckpoints,
   runExplain,
   runMethodology,
@@ -23,6 +24,10 @@ import methodology from "./fixtures/methodology.json" with { type: "json" };
 import changelog from "./fixtures/changelog.json" with { type: "json" };
 import scoring from "./fixtures/scoring.json" with { type: "json" };
 import scanContract from "./fixtures/scan-contract.json" with { type: "json" };
+import report2027 from "./fixtures/report-2027-01.json" with { type: "json" };
+import retired from "./fixtures/checkpoint-retired.json" with { type: "json" };
+import scan2026 from "./fixtures/scan-2026-08-24.json" with { type: "json" };
+import scan2027 from "./fixtures/scan-2027-01.json" with { type: "json" };
 import scanLegacy from "./fixtures/scan-legacy.json" with { type: "json" };
 
 const childProcess = vi.hoisted(() => ({
@@ -346,7 +351,7 @@ describe("runResultsCheckpoint", () => {
   });
 
   it("exits with not found when the scan has no such checkpoint", async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(scanContract));
+    mockFetch.mockResolvedValueOnce(jsonResponse(scanContract)).mockResolvedValueOnce(jsonResponse({ detail: "not found" }, 404));
 
     const result = await runResultsCheckpoint("example.com", "ia.nope");
 
@@ -354,6 +359,224 @@ describe("runResultsCheckpoint", () => {
       ok: false,
       error: { exitCode: EXIT.NOT_FOUND, message: "No checkpoint ia.nope in the scan result for example.com." },
     });
+  });
+});
+
+/** Answers each request by its path, so a test does not depend on the request order. */
+const serve = (routes: Record<string, () => Response>): void => {
+  mockFetch.mockImplementation((url: string) => {
+    const route = Object.keys(routes).find((path) => String(url).includes(path));
+    return Promise.resolve(route ? routes[route]!() : jsonResponse({ detail: "not found" }, 404));
+  });
+};
+const SCAN = "/api/v1/scan/";
+const REPORT = "/report";
+const CATALOG = "/checkpoints/";
+
+describe("a scan under methodology 2027-01", () => {
+  const withCheckpoints = (...checkpoints: object[]): object => ({
+    ...scan2027,
+    categories: [{ ...scan2027.categories[0], checkpoints }],
+  });
+  const openapi = {
+    id: "4.5",
+    checkpoint_id: "ia.openapi",
+    name: "OpenAPI",
+    status: "fail",
+    score: 0,
+    max_score: 20,
+    details: null,
+    applicable: true,
+  };
+
+  it.each(["ia.robots-txt", "1.1", "ia.semantic-structure", "ia.trust-pages"])(
+    "finds %s without a catalog request",
+    async (id) => {
+      serve({ [SCAN]: () => jsonResponse(scan2027), [REPORT]: () => jsonResponse(report2027) });
+
+      const result = await runResultsCheckpoint("example.com", id);
+
+      expect(result.ok && [stableIdOf(result.data.checkpoint), legacyIdOf(result.data.checkpoint)]).toContain(id);
+      expect(requestedUrls().some((url) => url.includes(CATALOG))).toBe(false);
+    }
+  );
+
+  it("reads from the report that a failing checkpoint does not apply to the site", async () => {
+    serve({ [SCAN]: () => jsonResponse(withCheckpoints(openapi)), [REPORT]: () => jsonResponse(report2027) });
+
+    expect(await runVerify("ia.openapi", "example.com")).toMatchObject({
+      ok: true,
+      data: { status: "fail", outcome: "not_applicable" },
+      exitCode: EXIT.SUCCESS,
+    });
+    expect(await runResultsFailing("example.com")).toMatchObject({ ok: true, data: { categories: [] } });
+  });
+
+  it("keeps the measured fail of a checkpoint without points", async () => {
+    const hsts = { ...openapi, id: "5.3", checkpoint_id: "ia.hsts", name: "HSTS" };
+    serve({ [SCAN]: () => jsonResponse(withCheckpoints(hsts)), [REPORT]: () => jsonResponse(report2027) });
+
+    expect(await runVerify("ia.hsts", "example.com")).toMatchObject({ ok: true, exitCode: EXIT.CHECK_FAILED });
+  });
+
+  it.each([
+    ["the report request fails", (): Response => jsonResponse({ detail: "busy" }, 503)],
+    ["the server has no report", (): Response => jsonResponse({ detail: "not found" }, 404)],
+    ["the server has only an older report", (): Response => jsonResponse({ detail: "report_contract_v3" }, 409)],
+    ["the report is of a newer scan", (): Response => jsonResponse({ ...report2027, id: "another-scan" })],
+  ])("gives an error and not a guess when %s", async (_name, report) => {
+    serve({ [SCAN]: () => jsonResponse(withCheckpoints(openapi)), [REPORT]: report });
+
+    const failed = { ok: false, error: { exitCode: EXIT.ERROR } };
+    expect(await runVerify("ia.openapi", "example.com")).toMatchObject(failed);
+    expect(await runResultsFailing("example.com")).toMatchObject(failed);
+    expect(await runResultsCheckpoint("example.com", "ia.openapi")).toMatchObject(failed);
+  });
+
+  it("removes the findings that do not apply from the issues of --failing", async () => {
+    const hsts = { ...openapi, id: "5.3", checkpoint_id: "ia.hsts", name: "HSTS" };
+    const issues = [openapi, hsts].map(({ id, name, status }) => ({ id, name, status }));
+    serve({
+      [SCAN]: () => jsonResponse({ ...withCheckpoints(openapi, hsts), issues }),
+      [REPORT]: () => jsonResponse(report2027),
+    });
+
+    const result = await runResultsFailing("example.com");
+
+    expect(result.ok && result.data.issues?.map((issue) => issue.id)).toEqual(["5.3"]);
+  });
+
+  it("keeps the measured fail of a checkpoint without points that the scan marks as not applicable", async () => {
+    const webmcp = { ...openapi, id: "4.1", checkpoint_id: "ia.webmcp-declarative", applicable: false };
+    serve({ [SCAN]: () => jsonResponse(withCheckpoints(webmcp)), [REPORT]: () => jsonResponse(report2027) });
+
+    expect(await runVerify("4.1", "example.com")).toMatchObject({
+      ok: true,
+      data: { status: "fail", outcome: "fail" },
+      exitCode: EXIT.CHECK_FAILED,
+    });
+  });
+
+  it("reports a checkpoint that the scan could not measure as skipped", async () => {
+    const [access, ...others] = report2027.categories;
+    const checkpoints = access!.checkpoints.map((cp) => ({ ...cp, status: "not_measured", applicable: false }));
+    const directives = { ...openapi, id: "1.2", checkpoint_id: "ia.ai-crawler-directives", status: "skip", applicable: false };
+    serve({
+      [SCAN]: () => jsonResponse(withCheckpoints(directives)),
+      [REPORT]: () => jsonResponse({ ...report2027, categories: [{ ...access, checkpoints }, ...others] }),
+    });
+
+    expect(await runVerify("1.2", "example.com")).toMatchObject({
+      ok: true,
+      data: { outcome: "skipped" },
+      exitCode: EXIT.SUCCESS,
+    });
+  });
+
+  it.each(["1.10", "te.6", "ia.content-usage"])("finds %s under its other id with the report", async (id) => {
+    const exposure = { id: "te.6", name: "Content-Usage preferences", status: "not_found", details: "None." };
+    serve({
+      [SCAN]: () => jsonResponse({ ...scan2027, training_exposure: { checks: [exposure] } }),
+      [REPORT]: () => jsonResponse(report2027),
+    });
+
+    expect(await runResultsCheckpoint("example.com", id)).toMatchObject({
+      ok: true,
+      data: { checkpoint: { id: "te.6", checkpoint_id: "ia.content-usage", exposure_status: "not_found" } },
+    });
+  });
+
+  it("reports a failed catalog request as an error, not as an unknown checkpoint", async () => {
+    serve({
+      [SCAN]: () => jsonResponse(scan2027),
+      [REPORT]: () => jsonResponse(report2027),
+      [CATALOG]: () => jsonResponse({ detail: "busy" }, 503),
+    });
+
+    expect(await runVerify("3.4", "example.com")).toEqual({
+      ok: false,
+      error: { message: "busy", exitCode: EXIT.ERROR },
+    });
+  });
+
+  it("gives each failing checkpoint its stable id in checkpoint_id", async () => {
+    serve({ [SCAN]: () => jsonResponse(scan2027), [REPORT]: () => jsonResponse(report2027) });
+
+    const result = await runResultsFailing("example.com");
+
+    const ids = result.ok && result.data.categories?.flatMap((c) => c.checkpoints.map((cp) => cp.checkpoint_id));
+    expect(ids).toEqual(["ia.webmcp-declarative", "ia.semantic-structure", "ia.trust-pages"]);
+  });
+
+  it.each(["3.4", "ia.landmarks-aria"])("follows %s to the checkpoint that replaced it", async (id) => {
+    serve({
+      [SCAN]: () => jsonResponse(scan2027),
+      [REPORT]: () => jsonResponse(report2027),
+      [CATALOG]: () => jsonResponse(retired),
+    });
+
+    const result = await runVerify(id, "example.com");
+
+    expect(result).toMatchObject({
+      ok: true,
+      data: { checkpoint_id: "ia.semantic-structure", status: "fail", methodology_version: "2027-01" },
+      exitCode: EXIT.CHECK_FAILED,
+    });
+  });
+
+  it("says that a methodology retired a checkpoint without a replacement in the scan", async () => {
+    const lifecycle = { ...retired.lifecycle, replaced_by: null };
+    serve({
+      [SCAN]: () => jsonResponse(scan2027),
+      [REPORT]: () => jsonResponse(report2027),
+      [CATALOG]: () => jsonResponse({ ...retired, lifecycle }),
+    });
+
+    const result = await runVerify("3.4", "example.com");
+
+    expect(result).toEqual({
+      ok: false,
+      error: {
+        exitCode: EXIT.NOT_FOUND,
+        message: "No checkpoint 3.4 in the scan result for example.com. Methodology 2027-01 retired this checkpoint.",
+      },
+    });
+  });
+
+  it("names both versions when an older scan has no such checkpoint", async () => {
+    const lifecycle = { introduced: "2027-01", revised: [], retired: null, replaced_by: null };
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse(scan2026))
+      .mockResolvedValueOnce(jsonResponse({ ...definition, id: "ia.semantic-structure", legacy_id: null, lifecycle }));
+
+    const result = await runVerify("ia.semantic-structure", "example.com");
+
+    expect(!result.ok && result.error.message).toContain(
+      "The scan uses methodology 2026-08-24, and this checkpoint started in 2027-01."
+    );
+  });
+});
+
+describe("headlineReport", () => {
+  const scan = scan2027 as unknown as ScanResult;
+
+  it("gets the report of a scan whose categories have no weight", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(report2027));
+    expect(await headlineReport(scan)).toEqual(report2027);
+    expect(requestedUrls()[0]).toContain("/api/v2/scans/example.com/report");
+  });
+
+  it("sends no request for a scan with category weights", async () => {
+    expect(await headlineReport(scan2026 as unknown as ScanResult)).toBeNull();
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("gives null for the report of another scan and for a failed request", async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ ...report2027, id: "another-scan" }))
+      .mockResolvedValueOnce(jsonResponse({ detail: "report_contract_v3" }, 409));
+    expect(await headlineReport(scan)).toBeNull();
+    expect(await headlineReport(scan)).toBeNull();
   });
 });
 
@@ -485,7 +708,7 @@ describe("runVerify", () => {
   });
 
   it("exits with not found for an id that is not in the scan", async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(scanContract));
+    mockFetch.mockResolvedValueOnce(jsonResponse(scanContract)).mockResolvedValueOnce(jsonResponse({ detail: "not found" }, 404));
 
     const result = await runVerify("ia.nope", "example.com");
 

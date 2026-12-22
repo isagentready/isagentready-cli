@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  getScanReport,
   getScanResults,
   startScan,
   getRankings,
@@ -15,6 +16,7 @@ import definition from "./fixtures/checkpoint-definition.json" with { type: "jso
 import checkpointList from "./fixtures/checkpoints-list.json" with { type: "json" };
 import methodology from "./fixtures/methodology.json" with { type: "json" };
 import changelog from "./fixtures/changelog.json" with { type: "json" };
+import report from "./fixtures/report-2027-01.json" with { type: "json" };
 import scoring from "./fixtures/scoring.json" with { type: "json" };
 
 const mockFetch = vi.fn();
@@ -453,9 +455,41 @@ describe("methodology", () => {
   it("fetches the scoring document of a version", async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse(scoring));
 
-    const result = await getMethodologyScoring("2026-11-02");
+    const result = await getMethodologyScoring("2027-01");
 
-    expect(result.grade_bands?.[0]?.grade).toBe("A+");
-    expect(calledUrl()).toMatch(/\/api\/v2\/methodology\/2026-11-02\/scoring$/);
+    expect(result.category_weights?.access_discovery).toBe(0.35);
+    expect(result.grade_bands?.[0]).toEqual({ grade: "A", min_score: 90 });
+    expect(calledUrl()).toMatch(/\/api\/v2\/methodology\/2027-01\/scoring$/);
+  });
+});
+
+describe("getScanReport", () => {
+  it("fetches the headline categories of a domain", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(report));
+
+    const result = await getScanReport("example.com");
+
+    expect(result.categories.map((category) => category.weight)).toEqual([35, 35, 15, 15]);
+    expect(calledUrl()).toMatch(/\/api\/v2\/scans\/example\.com\/report$/);
+  });
+
+  it("rejects a body without the parts of a report", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ ...report, panels: undefined }));
+
+    await expect(getScanReport("example.com")).rejects.toThrow("Unexpected report response");
+  });
+
+  it.each([
+    ["an issue that is not an object", { issues: [null] }],
+    ["a checkpoint without ids", { categories: [{ ...report.categories[0], checkpoints: [{ name: "x" }] }] }],
+    ["a blocker without a text", { access_gate: { ...report.access_gate, blocker: { message: null } } }],
+    ["an outcome without a status", { outcome: {} }],
+    ["a scored category without a percentage", { categories: [{ ...report.categories[0], percentage: null }] }],
+    ["a percentage above 100", { categories: [{ ...report.categories[0], percentage: 200 }] }],
+    ["an unknown category state", { categories: [{ ...report.categories[0], state: "other" }] }],
+  ])("rejects %s", async (_name, part) => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ ...report, ...part }));
+
+    await expect(getScanReport("example.com")).rejects.toThrow("Unexpected report response");
   });
 });

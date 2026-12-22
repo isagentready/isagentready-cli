@@ -18,9 +18,10 @@ import {
   spinner,
 } from "./format.js";
 import { validateDomain, validateUrl, ValidationError } from "./validate.js";
-import { isJsonMode, applyFieldMask } from "./output.js";
+import { isJsonMode, applyFieldMask, printable, printableData } from "./output.js";
 import {
   EXIT,
+  headlineReport,
   runCheckpoints,
   runExplain,
   runMethodology,
@@ -91,7 +92,7 @@ program
 
         if (initial.status === "completed") {
           s?.stop("Scan complete (cached)");
-          outputResult(initial, options);
+          await outputResult(initial, options);
           return;
         }
 
@@ -100,13 +101,13 @@ program
           if (json) {
             console.log(JSON.stringify(applyFieldMask(initial, options.fields), null, 2));
           } else {
-            console.log(`  Scan started for ${initial.domain}`);
-            console.log(`  Poll: isagentready results ${initial.domain}`);
+            console.log(`  Scan started for ${printable(initial.domain)}`);
+            console.log(`  Poll: isagentready results ${printable(initial.domain)}`);
           }
           return;
         }
 
-        const domain = initial.domain ?? url.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+        const domain = initial.domain ? printable(initial.domain) : url.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
         s?.update(`Scanning ${domain}...`);
 
         const result = await pollUntilComplete(
@@ -124,7 +125,7 @@ program
         }
 
         s?.stop("Scan complete");
-        outputResult(result, options);
+        await outputResult(result, options);
       } catch (err) {
         s?.stop();
         handleError(err);
@@ -193,7 +194,7 @@ program
           return;
         }
 
-        outputResult(result, options);
+        await outputResult(result, options);
       } catch (err) {
         s?.stop();
         if (err instanceof ApiError && err.status === 404) {
@@ -214,7 +215,7 @@ program
   .option("--strength <strength>", "Filter by strength: MUST, SHOULD or MAY")
   .option("--category <category>", "Filter by category key (e.g. agent_protocols)")
   .option("--ar <practice>", "Filter by agentready.org practice id (e.g. AR-FIND-01)")
-  .option("--version <version>", "Methodology version (e.g. 2026-09-02). Default: current")
+  .option("--version <version>", "Methodology version (e.g. 2027-01). Default: current")
   .option("--json", "Output raw JSON (machine-readable)")
   .option("--output <format>", "Output format: json or text (default: auto-detect)")
   .option("--fields <fields>", FIELDS_HELP)
@@ -267,7 +268,7 @@ const formatMethodologyView = (view: MethodologyView): string => {
 program
   .command("methodology")
   .description("Show the versioned methodology, its changelog or its scoring weights")
-  .option("--version <version>", "Methodology version (e.g. 2026-09-02). Default: current")
+  .option("--version <version>", "Methodology version (e.g. 2027-01). Default: current")
   .option("--changelog", "Show the methodology changelog")
   .option("--scoring", "Show the scoring weights and grade bands (separate from the spec)")
   .option("--json", "Output raw JSON (machine-readable)")
@@ -382,7 +383,7 @@ program
             console.log(JSON.stringify(result, null, 2));
           }
         } else {
-          console.log(formatRankings(result));
+          console.log(formatRankings(printableData(result)));
         }
       } catch (err) {
         s?.stop();
@@ -414,11 +415,12 @@ program
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-const outputResult = (result: ScanResult, options: { verbose?: boolean } & OutputOptions): void => {
+const outputResult = async (result: ScanResult, options: { verbose?: boolean } & OutputOptions): Promise<void> => {
   if (isJsonMode(options)) {
     console.log(JSON.stringify(applyFieldMask(result, options.fields), null, 2));
   } else {
-    console.log(formatScanResult(result, options.verbose));
+    const report = printableData(await headlineReport(result));
+    console.log(formatScanResult(printableData(result), options.verbose, report));
   }
 };
 
@@ -446,7 +448,7 @@ const printResult = <T>(
   if (isJsonMode(options)) {
     console.log(JSON.stringify(applyFieldMask(toJson(result.data), options.fields), null, 2));
   } else {
-    console.log(text(result.data));
+    console.log(text(printableData(result.data)));
   }
   process.exitCode = result.exitCode ?? EXIT_SUCCESS;
 };
@@ -475,7 +477,7 @@ const printError = (message: string, code: number, retryAfter: number | null): v
       })
     );
   } else {
-    console.error(`\n  \x1b[31mError:\x1b[0m ${message}\n`);
+    console.error(`\n  \x1b[31mError:\x1b[0m ${printable(message)}\n`);
   }
 
   process.exit(code);
@@ -538,7 +540,7 @@ const RESULT_FIELDS = ["status", "score", "max_score", "applicable", "failure", 
 const SCAN_RESULT_OUTPUT: SchemaOutput = {
   type: "ScanResult",
   description:
-    "Server scan result, passed through. Checkpoints are in categories.checkpoints; their id is the legacy id. Contract fields are optional.",
+    "Server scan result, passed through. Checkpoints are in categories.checkpoints; checkpoint_id is the stable id. Under methodology 2027-01 the category weights are 0: read overall_score, and use GET /api/v2/scans/{domain}/report for the headline categories. Contract fields are optional.",
   fields: [
     "id",
     "domain",
@@ -613,7 +615,8 @@ const getSchema = (): {
             "domain",
             "completed_at",
             "methodology_version",
-            "checkpoint.stable_id",
+            "checkpoint.id",
+            "checkpoint.checkpoint_id",
             ...RESULT_FIELDS.map((field) => `checkpoint.${field}`),
           ],
         },
@@ -627,13 +630,13 @@ const getSchema = (): {
         { flags: "--strength <strength>", description: "Filter: MUST, SHOULD or MAY" },
         { flags: "--category <category>", description: "Filter by category key" },
         { flags: "--ar <practice>", description: "Filter by agentready.org practice id (e.g. AR-FIND-01)" },
-        { flags: "--version <version>", description: "Methodology version (YYYY-MM-DD). Default: current" },
+        { flags: "--version <version>", description: "Methodology version (e.g. 2027-01 or 2026-10-30). Default: current" },
         ...OUTPUT_OPTIONS,
       ],
       output: {
         type: "CheckpointList",
         description: "Server data, passed through. Each entry is a CheckpointDefinition.",
-        fields: ["checkpoints", "total", "methodology_version", ...CONTRACT_FIELDS.map((f) => `checkpoints.${f}`)],
+        fields: ["checkpoints", "count", "methodology_version", ...CONTRACT_FIELDS.map((f) => `checkpoints.${f}`)],
       },
     },
     {
@@ -647,7 +650,7 @@ const getSchema = (): {
       name: "methodology",
       description: "Show the versioned methodology (spec), its changelog, or its scoring weights.",
       options: [
-        { flags: "--version <version>", description: "Methodology version (YYYY-MM-DD). Default: current" },
+        { flags: "--version <version>", description: "Methodology version (e.g. 2027-01 or 2026-10-30). Default: current" },
         { flags: "--changelog", description: "Show the changelog of all versions. Cannot be used with --version or --scoring" },
         { flags: "--scoring", description: "Show the scoring weights and grade bands" },
         ...OUTPUT_OPTIONS,
@@ -677,7 +680,7 @@ const getSchema = (): {
         scoring: {
           type: "ScoringDocument",
           description: "Server data, passed through.",
-          fields: ["version", "categories", "checkpoints", "grade_bands"],
+          fields: ["version", "spec", "category_weights", "grade_bands", "score_roles", "checkpoints"],
         },
       },
     },
@@ -717,7 +720,7 @@ const getSchema = (): {
       options: [
         { flags: "-p, --page <number>", description: "Page number", default: "1" },
         { flags: "-n, --per-page <number>", description: "Results per page", default: "25" },
-        { flags: "-g, --grade <range>", description: "Filter by grade range: high, mid, low" },
+        { flags: "-g, --grade <range>", description: "Filter by grade range: high (score 75 or more), mid (60 to 74), low (below 60)" },
         { flags: "-s, --search <query>", description: "Search by domain" },
         { flags: "--sort <field>", description: "Sort: score_desc, score_asc, domain, newest", default: "score_desc" },
         ...OUTPUT_OPTIONS,

@@ -58,7 +58,7 @@ export interface Aggregate {
 
 export interface Failure {
   reason_code: string;
-  message: string;
+  message: string | null;
   observed: Record<string, unknown>;
   expected: string | null;
 }
@@ -109,12 +109,14 @@ export interface Checkpoint
   extends Partial<Omit<CheckpointDefinition, "id" | "name" | "why" | "references">> {
   id: string;
   /** Stable id (`ia.<slug>`) when `id` holds the legacy id. */
+  checkpoint_id?: string | null;
+  /** Earlier name of `checkpoint_id`. The current server does not send it. */
   stable_id?: string;
   name: string;
   status: CheckpointStatus;
   score: number;
   max_score: number;
-  details: string;
+  details: string | null;
   recommendation?: string | null;
   why?: string;
   code_example?: string;
@@ -138,12 +140,19 @@ export interface Category {
   label: string;
   score: number | null;
   max_score: number;
+  /**
+   * The weight in percent. It is 0 in a scan under methodology 2027-01: its score
+   * comes from the headline categories of `ScanReport`.
+   */
   weight: number;
+  /** The share of the applicable points that the site has, or null when the server gives none. */
+  percentage?: number | null;
   checkpoints: Checkpoint[];
 }
 
 export interface Issue {
   id: string;
+  checkpoint_id?: string | null;
   stable_id?: string;
   name: string;
   priority?: string;
@@ -176,12 +185,8 @@ export interface ScoreContext {
   outcome_validation?: string;
 }
 
-export interface StageSummaryEntry {
-  stage: Stage;
-  name?: string;
-  passed?: number;
-  total?: number;
-}
+/** The number of checkpoints with each status, for each stage. */
+export type StageSummary = Record<Stage, Record<CheckpointStatus, number>>;
 
 export interface SpecAlignment {
   agentready_spec: string;
@@ -192,6 +197,7 @@ export interface SpecAlignment {
 /** One training exposure check (`te.1` to `te.5`). The server does not score these checks. */
 export interface TrainingExposureCheck {
   id: string;
+  checkpoint_id?: string | null;
   stable_id?: string;
   legacy_id?: string;
   name: string;
@@ -256,7 +262,100 @@ export interface ScanResult {
   profiles?: Record<string, ProfileResult>;
   methodology_version?: string;
   score_context?: ScoreContext;
-  stage_summary?: StageSummaryEntry[];
+  stage_summary?: StageSummary;
+  spec_alignment?: SpecAlignment;
+}
+
+/** The part of a checkpoint in the score of report contract 4.0. */
+export type ReportRole = "gate" | "headline" | "bonus" | "informational" | "hygiene" | "usage_preference";
+
+/** A checkpoint of report contract 4.0. */
+export interface ReportCheckpoint {
+  checkpoint_id: string;
+  legacy_ids: string[];
+  name: string;
+  role: ReportRole;
+  status: CheckpointStatus | "not_measured";
+  score: number | null;
+  max_score: number | null;
+  /** False for a checkpoint that does not apply to the site, and for each `role` without points. */
+  applicable: boolean;
+  details: string | null;
+  recommendation: string | null;
+  stage: Stage | null;
+  strength: Strength;
+  fix?: Fix | null;
+  verify?: Verify | null;
+  failure?: Failure | null;
+}
+
+/** A headline category. `score` and `percentage` are null unless `state` is `scored`. */
+export interface HeadlineCategory {
+  id: string;
+  label: string;
+  /** The weight in percent. */
+  weight: number;
+  state: "scored" | "not_applicable" | "unavailable";
+  score: number | null;
+  max_score: number | null;
+  percentage: number | null;
+  grade: string | null;
+  unavailable_reason: string | null;
+  checkpoints: ReportCheckpoint[];
+}
+
+/** Checkpoints that do not change the score. */
+export interface ReportPanel {
+  id: string;
+  label: string;
+  note?: string | null;
+  adoption_percentage: number | null;
+  checkpoints: ReportCheckpoint[];
+}
+
+/** A finding that lowers the score. `score_impact.exact_score_delta` holds its gain. */
+export interface ReportIssue {
+  checkpoint_id: string;
+  legacy_ids: string[];
+  category: string;
+  name: string;
+  status: CheckpointStatus;
+  priority: string;
+  potential_gain: number;
+  score_impact: ScoreImpact | null;
+  recommendation: string | null;
+  evidence: string | null;
+  stage: Stage | null;
+  strength: Strength;
+}
+
+/** Why the scanner could not read a site, or the one action that solves it. */
+export interface GateMessage {
+  message: { text: string };
+}
+
+/** Report contract 4.0 of a scan under methodology 2027-01. */
+export interface ScanReport {
+  schema_version: string;
+  contract_version: string;
+  id: string;
+  domain: string;
+  status: ScanResult["status"];
+  methodology_version: string;
+  outcome: { status: "scored" | "not_measurable" | "incomplete"; reason: string | null };
+  overall_score: number | null;
+  letter_grade: string | null;
+  grade_bands: GradeBand[];
+  access_gate: {
+    passed: boolean | null;
+    checkpoint: ReportCheckpoint | null;
+    blocker: GateMessage | null;
+    remedy: GateMessage | null;
+  };
+  categories: HeadlineCategory[];
+  panels: ReportPanel[];
+  issues: ReportIssue[];
+  stage_summary?: StageSummary;
   spec_alignment?: SpecAlignment;
 }
 
@@ -291,17 +390,34 @@ export interface MethodologyDocument {
   checkpoints: CheckpointDefinition[];
 }
 
+/** A grade starts at `min_score` and ends below the next band. */
+export interface GradeBand {
+  grade: string;
+  min_score: number;
+}
+
 /** Scoring weights. The methodology spec document holds none of these values. */
 export interface ScoringDocument {
   version: string;
-  categories?: Array<{ category: string; label?: string; weight: number }>;
-  checkpoints?: Array<{ id: string; legacy_id?: string; max_score: number; score_role?: string }>;
-  grade_bands?: Array<{ grade: string; min: number; max: number }>;
+  spec?: { href: string };
+  /** The weight of each category as a fraction of 1. */
+  category_weights?: Record<string, number>;
+  /** The bands, highest first. */
+  grade_bands?: GradeBand[];
+  /** What each `score_role` means. */
+  score_roles?: Record<string, string>;
+  checkpoints?: Array<{
+    id: string;
+    legacy_id?: string | null;
+    category?: string;
+    max_score: number | null;
+    score_role?: string;
+  }>;
 }
 
 export interface CheckpointList {
   checkpoints: CheckpointDefinition[];
-  total?: number;
+  count?: number;
   methodology_version?: string;
 }
 
@@ -314,7 +430,7 @@ export interface CheckpointFilters {
   strength?: string;
   category?: string;
   ar?: string;
-  /** Methodology version (YYYY-MM-DD). Default: current. */
+  /** Methodology version (for example 2027-01). Default: current. */
   version?: string;
 }
 
@@ -389,6 +505,7 @@ export interface ApiClientOptions {
 /** Public API operations without process-global configuration. */
 export interface ApiClient {
   getScanResults: (domain: string, options?: ScanResultOptions) => Promise<ScanResult>;
+  getScanReport: (domain: string) => Promise<ScanReport>;
   listCheckpoints: (filters?: CheckpointFilters) => Promise<CheckpointList>;
   getCheckpoint: (id: string) => Promise<CheckpointDefinition>;
   getMethodology: (version?: string) => Promise<MethodologyDocument>;
@@ -421,6 +538,74 @@ export const isScanResult = (value: unknown): value is ScanResult =>
   (value.retry_after === undefined ||
     (typeof value.retry_after === "number" &&
       Number.isFinite(value.retry_after) && value.retry_after >= 0));
+
+type Check = (value: unknown) => boolean;
+
+const isText: Check = (value) => typeof value === "string";
+const optional = (check: Check): Check => (value) => value === undefined || value === null || check(value);
+const listOf = (check: Check): Check => (value) => Array.isArray(value) && value.every(check);
+const shape = (fields: Record<string, Check>): Check => (value) =>
+  isRecord(value) && Object.entries(fields).every(([key, check]) => check(value[key]));
+
+const isAmount: Check = (value) => typeof value === "number" && Number.isFinite(value);
+const isPercentage: Check = (value) => typeof value === "number" && value >= 0 && value <= 100;
+const CATEGORY_STATES: readonly unknown[] = ["scored", "not_applicable", "unavailable"];
+/** A scored category always has a percentage. */
+const hasPercentageOfState: Check = (value) =>
+  isRecord(value) && CATEGORY_STATES.includes(value.state) && (value.state !== "scored" || isPercentage(value.percentage));
+const allOf = (...checks: Check[]): Check => (value) => checks.every((check) => check(value));
+const isReportCheckpoint = shape({
+  checkpoint_id: isText,
+  legacy_ids: listOf(isText),
+  name: isText,
+  role: isText,
+  status: isText,
+  score: optional(isAmount),
+  max_score: optional(isAmount),
+  applicable: (value) => typeof value === "boolean",
+  details: optional(isText),
+  stage: optional(isText),
+  strength: optional(isText),
+  fix: optional(shape({ summary: isText, steps: listOf(shape({ order: isAmount, action: isText })) })),
+  verify: optional(shape({ command: optional(isText) })),
+});
+const isGateMessage = shape({ message: shape({ text: isText }) });
+const isReportShape = shape({
+  id: isText,
+  domain: isText,
+  outcome: shape({ status: isText, reason: optional(isText) }),
+  access_gate: shape({
+    checkpoint: optional(isReportCheckpoint),
+    blocker: optional(isGateMessage),
+    remedy: optional(isGateMessage),
+  }),
+  categories: listOf(
+    allOf(
+      shape({
+        label: isText,
+        weight: isPercentage,
+        unavailable_reason: optional(isText),
+        checkpoints: listOf(isReportCheckpoint),
+      }),
+      hasPercentageOfState
+    )
+  ),
+  panels: listOf(shape({ label: isText, checkpoints: listOf(isReportCheckpoint) })),
+  issues: listOf(
+    shape({
+      checkpoint_id: isText,
+      name: isText,
+      status: isText,
+      stage: optional(isText),
+      strength: optional(isText),
+      recommendation: optional(isText),
+      score_impact: optional(shape({ score_delta: isAmount, exact_score_delta: isAmount })),
+    })
+  ),
+});
+
+/** Checks the parts of a report that a client reads without a further check. */
+export const isScanReport = (value: unknown): value is ScanReport => isReportShape(value);
 
 /** Builds an isolated transport while retaining the CLI's existing API. */
 export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient => {
@@ -483,6 +668,16 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
     if (options.failing) params.set("checkpoints", "failing");
     if (options.contract) params.set("include", "contract");
     return request<ScanResult>(`/api/v1/scan/${encodeURIComponent(domain)}${queryString(params)}`, { signal });
+  };
+
+  /**
+   * Gets report contract 4.0 of the latest scan: the headline categories with their
+   * weights. The server answers 409 for a scan under a methodology before 2027-01.
+   */
+  const getScanReport = async (domain: string): Promise<ScanReport> => {
+    const report = await request<unknown>(`/api/v2/scans/${encodeURIComponent(domain)}/report`);
+    if (!isScanReport(report)) throw new ApiResponseError("Unexpected report response");
+    return report;
   };
 
   /** Accepts a bare array or an object that holds the array under `key`. */
@@ -629,11 +824,12 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
     }
   };
 
-  return { getScanResults, listCheckpoints, getCheckpoint, getMethodology, getMethodologyChangelog, getMethodologyScoring, startScan, getRankings, pollUntilComplete };
+  return { getScanResults, getScanReport, listCheckpoints, getCheckpoint, getMethodology, getMethodologyChangelog, getMethodologyScoring, startScan, getRankings, pollUntilComplete };
 };
 
 const defaultClient = createApiClient();
 export const getScanResults: ApiClient["getScanResults"] = defaultClient.getScanResults;
+export const getScanReport: ApiClient["getScanReport"] = defaultClient.getScanReport;
 export const listCheckpoints: ApiClient["listCheckpoints"] = defaultClient.listCheckpoints;
 export const getCheckpoint: ApiClient["getCheckpoint"] = defaultClient.getCheckpoint;
 export const getMethodology: ApiClient["getMethodology"] = defaultClient.getMethodology;

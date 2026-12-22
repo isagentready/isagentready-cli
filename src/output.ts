@@ -19,6 +19,25 @@ export const resolveOutputFormat = (options: {
 export const isJsonMode = (options: { json?: boolean; output?: string }): boolean =>
   resolveOutputFormat(options) === "json";
 
+/** The C0 and C1 control characters and DEL, without the tab and the line feed. */
+const CONTROL_CHARS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+
+export const printable = (text: string): string => text.replace(CONTROL_CHARS, "");
+
+/**
+ * Removes the control characters from each text of a server answer. An answer can hold
+ * text of the scanned page, and an escape sequence in it could change the terminal.
+ */
+export const printableData = <T>(value: T): T => {
+  const clean = (item: unknown): unknown => {
+    if (typeof item === "string") return printable(item);
+    if (Array.isArray(item)) return item.map(clean);
+    if (!isPlainObject(item)) return item;
+    return Object.fromEntries(Object.entries(item).map(([key, child]) => [printable(key), clean(child)]));
+  };
+  return clean(value) as T;
+};
+
 /** A node is `true` when the full value is kept, or a map of child keys. */
 type MaskTree = true | Map<string, MaskTree>;
 

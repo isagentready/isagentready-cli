@@ -1,0 +1,476 @@
+{
+  "id": "fd7e662c-f565-4eaa-81b1-fd0897c90100",
+  "domain": "example.com",
+  "status": "completed",
+  "overall_score": 52,
+  "letter_grade": "D",
+  "methodology_version": "2027-01",
+  "profiles": {
+    "ai_search_visibility": {
+      "score": 48,
+      "grade": "C",
+      "applicable": false,
+      "completeness": "complete"
+    },
+    "browser_agent_usability": {
+      "score": 56,
+      "grade": "C",
+      "applicable": false,
+      "completeness": "complete"
+    },
+    "api_tool_readiness": {
+      "score": null,
+      "grade": null,
+      "applicable": false,
+      "completeness": "legacy_unknown"
+    },
+    "agentic_commerce": {
+      "score": null,
+      "grade": null,
+      "applicable": false,
+      "completeness": "legacy_unknown"
+    }
+  },
+  "scan_duration_ms": 5433,
+  "completed_at": "2026-12-21T09:33:18.732000Z",
+  "categories": [
+    {
+      "category": "agent_protocols",
+      "label": "Agent Protocols",
+      "score": 0,
+      "max_score": 115,
+      "weight": 0,
+      "checkpoints": [
+        {
+          "id": "4.1",
+          "name": "WebMCP Declarative API",
+          "status": "fail",
+          "score": 0,
+          "max_score": 25,
+          "evidence_tier": "experimental",
+          "details": "No WebMCP signals found.",
+          "recommendation": "Register tools with document.modelContext.registerTool().",
+          "score_role": "informational",
+          "applicable": true,
+          "checkpoint_id": "ia.webmcp-declarative",
+          "legacy_id": "4.1",
+          "ar_practice_ids": [
+            "AR-ACT-07"
+          ],
+          "ar_mapping": "full",
+          "stage": "act",
+          "strength": "SHOULD",
+          "strength_source": "agentready",
+          "evidence_type": "recommendation",
+          "fix": {
+            "summary": "Annotate your main forms with WebMCP toolname and tooldescription attributes.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Add toolname and tooldescription to each form that agents may use.",
+                "code_example": "<form toolname=\"search\" tooldescription=\"Search products by keyword\">\n  <input name=\"q\" toolparamdescription=\"Search keywords\">\n</form>",
+                "language": "html"
+              },
+              {
+                "order": 2,
+                "action": "Or register tools in JavaScript with document.modelContext.registerTool().",
+                "code_example": "document.modelContext.registerTool({\n  name: \"search\",\n  description: \"Search products\",\n  inputSchema: {type: \"object\", properties: {q: {type: \"string\"}}},\n  execute: async ({q}) => ({content: []})\n});",
+                "language": "javascript"
+              }
+            ],
+            "skill": {
+              "name": "agent-protocols",
+              "anchor": "ia.webmcp-declarative"
+            }
+          },
+          "verify": {
+            "command": "curl -sf https://example.com/",
+            "expect": "The HTML contains a form with toolname and tooldescription attributes",
+            "rescan": "isagentready results example.com --checkpoint ia.webmcp-declarative"
+          },
+          "failure": {
+            "reason_code": "webmcp_missing",
+            "message": "No WebMCP signals found.",
+            "observed": {},
+            "expected": null
+          },
+          "aggregate": null,
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [],
+            "retired": null,
+            "replaced_by": null
+          },
+          "methodology_version": "2026-10-30"
+        }
+      ],
+      "id": "agent_protocols",
+      "percentage": null,
+      "applicable_score": 0,
+      "applicable_max_score": 20,
+      "applicable": true,
+      "grade": null,
+      "available": true,
+      "completeness": "complete"
+    },
+    {
+      "category": "discovery",
+      "label": "AI Content Discovery",
+      "score": 75,
+      "max_score": 140,
+      "weight": 0,
+      "checkpoints": [
+        {
+          "id": "1.1",
+          "name": "robots.txt present",
+          "status": "pass",
+          "score": 15,
+          "max_score": 15,
+          "evidence_tier": "standard",
+          "details": "robots.txt is unavailable (HTTP 404); RFC 9309 allows every crawler when the file is unavailable.",
+          "recommendation": null,
+          "score_role": "core",
+          "applicable": true,
+          "checkpoint_id": "ia.robots-txt",
+          "legacy_id": "1.1",
+          "ar_practice_ids": [
+            "AR-FIND-01"
+          ],
+          "ar_mapping": "full",
+          "stage": "find",
+          "strength": "MUST",
+          "strength_source": "agentready",
+          "evidence_type": "scanner_data",
+          "fix": {
+            "summary": "Serve a plain-text /robots.txt with at least one valid User-agent group.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Create a file at the site root with the name robots.txt.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 2,
+                "action": "Add a User-agent group with Allow or Disallow rules that follow RFC 9309.",
+                "code_example": "User-agent: *\nAllow: /\n\nSitemap: https://example.com/sitemap.xml",
+                "language": "text"
+              },
+              {
+                "order": 3,
+                "action": "Serve the file with HTTP 200 and the Content-Type text/plain.",
+                "code_example": null,
+                "language": null
+              }
+            ],
+            "skill": {
+              "name": "ai-content-discovery",
+              "anchor": "ia.robots-txt"
+            }
+          },
+          "verify": {
+            "command": "curl -sf https://example.com/robots.txt",
+            "expect": "HTTP 200 with a text body that contains a User-agent line",
+            "rescan": "isagentready results example.com --checkpoint ia.robots-txt"
+          },
+          "failure": null,
+          "aggregate": null,
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [
+              "2026-09-02",
+              "2026-10-30"
+            ],
+            "retired": null,
+            "replaced_by": null
+          },
+          "methodology_version": "2026-10-30"
+        },
+        {
+          "id": "1.8",
+          "name": "HTTP bot accessibility",
+          "status": "pass",
+          "score": 15,
+          "max_score": 15,
+          "evidence_tier": "standard",
+          "details": "Page returned HTTP 200 - accessible to bots.",
+          "recommendation": null,
+          "score_role": "core",
+          "applicable": true,
+          "checkpoint_id": "ia.bot-accessibility",
+          "legacy_id": "1.8",
+          "ar_practice_ids": [
+            "AR-FIND-01"
+          ],
+          "ar_mapping": "full",
+          "stage": "find",
+          "strength": "MUST",
+          "strength_source": "agentready",
+          "evidence_type": "scanner_data",
+          "fix": {
+            "summary": "Return HTTP 200 to legitimate bots and do not block them in the WAF or CDN.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Request the home page with a bot user agent and record the HTTP status.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 2,
+                "action": "When the status is 401 or 403, add a WAF or CDN rule that allows known AI user agents.",
+                "code_example": "map $http_user_agent $is_ai_bot {\n  default       0;\n  \"~*GPTBot\"    1;\n  \"~*ClaudeBot\" 1;\n}",
+                "language": "nginx"
+              },
+              {
+                "order": 3,
+                "action": "Keep rate limits, but do not answer verified AI crawlers with a challenge page.",
+                "code_example": null,
+                "language": null
+              }
+            ],
+            "skill": {
+              "name": "ai-content-discovery",
+              "anchor": "ia.bot-accessibility"
+            }
+          },
+          "verify": {
+            "command": "curl -s -o /dev/null -w '%{http_code}\\n' -A 'GPTBot/1.0' https://example.com/",
+            "expect": "200",
+            "rescan": "isagentready results example.com --checkpoint ia.bot-accessibility"
+          },
+          "failure": null,
+          "aggregate": null,
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [
+              "2026-10-30"
+            ],
+            "retired": null,
+            "replaced_by": null
+          },
+          "methodology_version": "2026-10-30"
+        }
+      ],
+      "id": "discovery",
+      "percentage": null,
+      "applicable_score": 75,
+      "applicable_max_score": 90,
+      "applicable": true,
+      "grade": null,
+      "available": true,
+      "completeness": "complete"
+    },
+    {
+      "category": "security",
+      "label": "Security & Trust",
+      "score": 10,
+      "max_score": 67,
+      "weight": 0,
+      "checkpoints": [],
+      "id": "security",
+      "percentage": null,
+      "applicable_score": 0,
+      "applicable_max_score": 2,
+      "applicable": true,
+      "grade": null,
+      "available": true,
+      "completeness": "complete"
+    },
+    {
+      "category": "semantics",
+      "label": "Content & Semantics",
+      "score": 25,
+      "max_score": 185,
+      "weight": 0,
+      "checkpoints": [
+        {
+          "id": "ia.semantic-structure",
+          "name": "Semantic structure and landmarks",
+          "status": "fail",
+          "score": 0,
+          "max_score": 120,
+          "evidence_tier": "standard",
+          "details": "No meaningful semantic regions found. Empty landmark tags do not describe usable content.",
+          "recommendation": "Use a meaningful <main> region with a clear heading structure. Add other semantic regions only when they describe actual page content. See https://developer.mozilla.org/en-US/docs/Glossary/Semantics#semantics_in_html for semantic HTML documentation.",
+          "score_role": "core",
+          "applicable": true
+        }
+      ],
+      "id": "semantics",
+      "percentage": null,
+      "applicable_score": 25,
+      "applicable_max_score": 185,
+      "applicable": true,
+      "grade": null,
+      "available": true,
+      "completeness": "complete"
+    },
+    {
+      "category": "structured_data",
+      "label": "AI Search Signals",
+      "score": 0,
+      "max_score": 12,
+      "weight": 0,
+      "checkpoints": [
+        {
+          "id": "2.9",
+          "name": "Trust anchor pages",
+          "status": "fail",
+          "score": 0,
+          "max_score": 10,
+          "evidence_tier": "standard",
+          "details": "Verified none; missing or thin: about, contact, privacy.",
+          "recommendation": "Publish real /about, /contact and /privacy pages (or localized equivalents linked from the home page) with at least 500 characters of content each, and link them from the footer so agents and crawlers can find them.",
+          "score_role": "core",
+          "applicable": true,
+          "checkpoint_id": "ia.trust-pages",
+          "legacy_id": "2.9",
+          "ar_practice_ids": [],
+          "ar_mapping": "none",
+          "stage": "read",
+          "strength": "SHOULD",
+          "strength_source": "isagentready_policy",
+          "evidence_type": "recommendation",
+          "fix": {
+            "summary": "Publish about, contact and privacy pages with real content and link them from each page.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Publish /about, /contact and /privacy with real text, an address and contact details.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 2,
+                "action": "Link the three pages from the footer of each page.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 3,
+                "action": "Add ContactPage and AboutPage JSON-LD to the pages.",
+                "code_example": null,
+                "language": null
+              }
+            ],
+            "skill": {
+              "name": "structured-data",
+              "anchor": "ia.trust-pages"
+            }
+          },
+          "verify": {
+            "command": "curl -s -o /dev/null -w '%{http_code}\\n' https://example.com/contact",
+            "expect": "200 (run the same command for /about and /privacy)",
+            "rescan": "isagentready results example.com --checkpoint ia.trust-pages"
+          },
+          "failure": {
+            "reason_code": "trust_pages_missing",
+            "message": "Verified none; missing or thin: about, contact, privacy.",
+            "observed": {
+              "verified": [],
+              "missing": [
+                "about",
+                "contact",
+                "privacy"
+              ]
+            },
+            "expected": null
+          },
+          "aggregate": null,
+          "lifecycle": {
+            "introduced": "2026-08-25",
+            "revised": [
+              "2026-09-02"
+            ],
+            "retired": null,
+            "replaced_by": null
+          },
+          "methodology_version": "2026-10-30"
+        }
+      ],
+      "id": "structured_data",
+      "percentage": null,
+      "applicable_score": 0,
+      "applicable_max_score": 12,
+      "applicable": true,
+      "grade": null,
+      "available": true,
+      "completeness": "complete"
+    }
+  ],
+  "schema_version": "3",
+  "issues": [],
+  "access_blockers": [],
+  "scanned_at": "2026-12-21T09:33:18.732000Z",
+  "report_url": "/en/scan/example.com",
+  "snapshot_url": "/en/scan/example.com/snapshots/fd7e662c-f565-4eaa-81b1-fd0897c90100",
+  "score_context": {
+    "scope": "applicable_stable_web_signals",
+    "outcome_validation": "not_a_prediction_of_agent_task_success",
+    "methodology_version": "2027-01",
+    "detected_surfaces": [
+      "website"
+    ],
+    "completeness": "complete",
+    "measured_coverage": {
+      "earned_points": 70,
+      "applicable_points": 145
+    }
+  },
+  "training_exposure": {
+    "checks": [
+      {
+        "id": "te.2",
+        "name": "Training crawler blocking",
+        "status": "not_found",
+        "details": "No robots.txt found. Training crawlers can freely access your content.",
+        "extra": {
+          "blocked": [],
+          "allowed": [
+            "Amazonbot",
+            "Applebot-Extended",
+            "Bytespider",
+            "CCBot",
+            "ClaudeBot",
+            "GPTBot",
+            "Google-Extended",
+            "meta-externalagent"
+          ]
+        }
+      }
+    ],
+    "summary": "No AI training protections detected. Your content may be freely used for AI model training."
+  },
+  "contract_version": "3.2",
+  "stage_summary": {
+    "find": {
+      "pass": 4,
+      "partial": 0,
+      "fail": 4,
+      "skip": 2
+    },
+    "read": {
+      "pass": 4,
+      "partial": 1,
+      "fail": 10,
+      "skip": 9
+    },
+    "act": {
+      "pass": 0,
+      "partial": 0,
+      "fail": 7,
+      "skip": 25
+    }
+  },
+  "spec_alignment": {
+    "agentready_spec": "2.0",
+    "url": "https://www.agentready.org/",
+    "license": "MIT",
+    "methodology_version": "2026-10-30",
+    "methodology_url": "/api/v2/methodology/2026-10-30",
+    "scoring_url": "/api/v2/methodology/2026-10-30/scoring",
+    "checkpoints_url": "/api/v2/checkpoints?version=2026-10-30",
+    "changelog_url": "/api/v2/methodology/changelog"
+  }
+}

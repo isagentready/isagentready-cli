@@ -1,0 +1,64 @@
+{
+  "version": "2026-10-30",
+  "spec": {
+    "href": "/api/v2/methodology/2026-10-30"
+  },
+  "category_weights": {
+    "discovery": 0.3,
+    "structured_data": 0.2,
+    "semantics": 0.2,
+    "agent_protocols": 0.15,
+    "security": 0.15
+  },
+  "grade_bands": [
+    {
+      "min_score": 95,
+      "grade": "A+"
+    },
+    {
+      "min_score": 80,
+      "grade": "A"
+    },
+    {
+      "min_score": 70,
+      "grade": "B"
+    },
+    {
+      "min_score": 40,
+      "grade": "C"
+    },
+    {
+      "min_score": 20,
+      "grade": "D"
+    },
+    {
+      "min_score": 0,
+      "grade": "F"
+    }
+  ],
+  "score_roles": {
+    "core": "Counts in the overall score, the letter grade and the rankings.",
+    "bonus": "Shows progress in score_components. It never changes the overall score.",
+    "informational": "Shows evidence only. It never changes a score."
+  },
+  "checkpoints": [
+    {
+      "id": "ia.robots-txt",
+      "legacy_id": "1.1",
+      "category": "discovery",
+      "max_score": 15,
+      "score_role": "core",
+      "evidence_tier": "standard",
+      "maturity": "essential"
+    },
+    {
+      "id": "ia.ai-crawler-directives",
+      "legacy_id": "1.2",
+      "category": "discovery",
+      "max_score": 20,
+      "score_role": "core",
+      "evidence_tier": "standard",
+      "maturity": "essential"
+    }
+  ]
+}

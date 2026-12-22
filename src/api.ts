@@ -607,8 +607,36 @@ const isReportShape = shape({
 /** Checks the parts of a report that a client reads without a further check. */
 export const isScanReport = (value: unknown): value is ScanReport => isReportShape(value);
 
-/** Builds an isolated transport while retaining the CLI's existing API. */
-export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient => {
+/** The request functions of one origin and one fetch. */
+export interface Transport {
+  /** Sends a request and gives the response for each HTTP status. */
+  send: (path: string, options?: RequestInit) => Promise<Response>;
+  /** Sends a request and gives the JSON body. An error status gives an ApiError. */
+  request: <T>(path: string, options?: RequestInit) => Promise<T>;
+}
+
+/** The error of a response with an error status. */
+export const apiErrorOf = async (response: Response): Promise<ApiError> => {
+  const body = (await response.json().catch(() => null)) as {
+    error?: string;
+    message?: string;
+    detail?: string;
+    title?: string;
+    retry_after?: unknown;
+  } | null;
+  const message = body?.message ?? body?.detail ?? body?.error ?? body?.title ?? `HTTP ${response.status}`;
+
+  if (response.status === HTTP_TOO_MANY_REQUESTS) {
+    const retryAfter = parseRetryAfter(response, body);
+    const wait = retryAfter === null ? "" : ` Retry after ${retryAfter} seconds.`;
+    return new ApiError(`Rate limit exceeded.${wait}`, response.status, retryAfter);
+  }
+
+  return new ApiError(message, response.status);
+};
+
+/** Checks the configuration and builds the request functions. */
+export const createTransport = (configuration: ApiClientOptions = {}): Transport => {
   let origin: URL;
   try {
     origin = new URL(configuration.baseUrl ?? BASE_URL);
@@ -620,11 +648,10 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
     throw new ClientConfigError("baseUrl must be an HTTP or HTTPS origin without credentials, path, query or fragment");
   }
   const baseUrl = origin.origin;
-  const request = async <T>(path: string, options?: RequestInit): Promise<T> => {
-    const url = `${baseUrl}${path}`;
-    let response: Response;
+
+  const send = async (path: string, options?: RequestInit): Promise<Response> => {
     try {
-      response = await (configuration.fetch ?? globalThis.fetch)(url, {
+      return await (configuration.fetch ?? globalThis.fetch)(`${baseUrl}${path}`, {
         ...options,
         headers: {
           "Content-Type": "application/json",
@@ -635,28 +662,20 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
     } catch (error) {
       throw new ApiTransportError(error instanceof Error ? error.message : "Request failed");
     }
+  };
 
-    if (!response.ok && response.status !== 202) {
-      const body = (await response.json().catch(() => null)) as {
-        error?: string;
-        message?: string;
-        detail?: string;
-        title?: string;
-        retry_after?: unknown;
-      } | null;
-      const message = body?.message ?? body?.detail ?? body?.error ?? body?.title ?? `HTTP ${response.status}`;
-
-      if (response.status === HTTP_TOO_MANY_REQUESTS) {
-        const retryAfter = parseRetryAfter(response, body);
-        const wait = retryAfter === null ? "" : ` Retry after ${retryAfter} seconds.`;
-        throw new ApiError(`Rate limit exceeded.${wait}`, response.status, retryAfter);
-      }
-
-      throw new ApiError(message, response.status);
-    }
-
+  const request = async <T>(path: string, options?: RequestInit): Promise<T> => {
+    const response = await send(path, options);
+    if (!response.ok) throw await apiErrorOf(response);
     return response.json() as Promise<T>;
   };
+
+  return { send, request };
+};
+
+/** Builds an isolated transport while retaining the CLI's existing API. */
+export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient => {
+  const { request } = createTransport(configuration);
 
   const queryString = (params: URLSearchParams): string => {
     const query = params.toString();

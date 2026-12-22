@@ -15,6 +15,7 @@ import {
   ApiTransportError,
   ClientConfigError,
   createApiClient,
+  isScanReport,
   isScanResult,
 } from "./api.js";
 import type {
@@ -27,6 +28,7 @@ import type {
   ScoringDocument,
   RankingsResponse,
   RankingsOptions,
+  ScanReport,
   ScanResult,
   ScanResultOptions,
   CheckpointFilters,
@@ -45,6 +47,7 @@ export type {
   PollOptions,
   RankingsOptions,
   RankingsResponse,
+  ScanReport,
   ScanResult,
   ScanResultOptions,
   ScoringDocument,
@@ -73,6 +76,8 @@ export interface Client {
   getMethodologyScoring: (version: string) => Promise<Result<ScoringDocument>>;
   getRankings: (options?: RankingsOptions) => Promise<Result<RankingsResponse>>;
   getScanResults: (domain: string, options?: ScanResultOptions) => Promise<Result<ScanResult>>;
+  /** The headline categories and weights of a scan under methodology 2027-01. HTTP 409 for an older scan. */
+  getScanReport: (domain: string) => Promise<Result<ScanReport>>;
   startScan: (url: string) => Promise<Result<ScanResult>>;
   pollUntilComplete: (
     domain: string,
@@ -198,6 +203,8 @@ export const createClient = (options: ClientOptions = {}): Client => {
         (api) => api.getScanResults(checked(domain, validateDomain, "domain"), options),
         isScanResult,
       ),
+    getScanReport: (domain): Promise<Result<ScanReport>> =>
+      execute((api) => api.getScanReport(checked(domain, validateDomain, "domain")), isScanReport),
     startScan: (url): Promise<Result<ScanResult>> =>
       execute((api) => api.startScan(checked(url, validateUrl, "url")), isScanResult),
     pollUntilComplete: (domain, onProgress, options): Promise<Result<ScanResult>> =>

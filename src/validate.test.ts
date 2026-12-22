@@ -167,6 +167,7 @@ describe("checkpoint filters", () => {
 
   it("accepts a methodology version date", () => {
     expect(validateMethodologyVersion("2026-09-02")).toBe("2026-09-02");
+    expect(validateMethodologyVersion(" 2027-01 ")).toBe("2027-01");
   });
 
   it("rejects a malformed methodology version", () => {

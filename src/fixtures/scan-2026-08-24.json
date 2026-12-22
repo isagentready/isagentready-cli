@@ -1,0 +1,208 @@
+{
+  "id": "22222222-2222-4222-8222-222222222222",
+  "domain": "example.com",
+  "status": "completed",
+  "overall_score": 50,
+  "letter_grade": "C",
+  "methodology_version": "2026-08-24",
+  "profiles": {},
+  "scan_duration_ms": 1200,
+  "completed_at": "2026-11-24T10:00:00.000000Z",
+  "categories": [
+    {
+      "category": "discovery",
+      "label": "AI Content Discovery",
+      "score": 15,
+      "max_score": 30,
+      "weight": 30,
+      "checkpoints": [
+        {
+          "id": "1.1",
+          "name": "robots.txt",
+          "status": "fail",
+          "score": 0,
+          "max_score": 15,
+          "evidence_tier": "standard",
+          "details": "No robots.txt file was found.",
+          "recommendation": "Add a robots.txt file.",
+          "score_role": "core",
+          "applicable": true,
+          "checkpoint_id": "ia.robots-txt",
+          "legacy_id": "1.1",
+          "ar_practice_ids": [
+            "AR-FIND-01"
+          ],
+          "ar_mapping": "full",
+          "stage": "find",
+          "strength": "MUST",
+          "strength_source": "agentready",
+          "evidence_type": "scanner_data",
+          "fix": {
+            "summary": "Serve a plain-text /robots.txt with at least one valid User-agent group.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Create a file at the site root with the name robots.txt.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 2,
+                "action": "Add a User-agent group with Allow or Disallow rules that follow RFC 9309.",
+                "code_example": "User-agent: *\nAllow: /\n\nSitemap: https://example.com/sitemap.xml",
+                "language": "text"
+              },
+              {
+                "order": 3,
+                "action": "Serve the file with HTTP 200 and the Content-Type text/plain.",
+                "code_example": null,
+                "language": null
+              }
+            ],
+            "skill": {
+              "name": "ai-content-discovery",
+              "anchor": "ia.robots-txt"
+            }
+          },
+          "verify": {
+            "command": "curl -sf https://example.com/robots.txt",
+            "expect": "HTTP 200 with a text body that contains a User-agent line",
+            "rescan": "isagentready results example.com --checkpoint ia.robots-txt"
+          },
+          "failure": {
+            "reason_code": "unspecified",
+            "message": "No robots.txt file was found.",
+            "observed": {},
+            "expected": "HTTP 200 text/plain document with at least one User-agent group"
+          },
+          "aggregate": null,
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [
+              "2026-09-02",
+              "2026-10-30"
+            ],
+            "retired": null,
+            "replaced_by": null
+          },
+          "methodology_version": "2026-08-24"
+        },
+        {
+          "id": "1.3",
+          "name": "XML sitemap",
+          "status": "pass",
+          "score": 15,
+          "max_score": 15,
+          "evidence_tier": "standard",
+          "details": "A sitemap was found.",
+          "recommendation": null,
+          "score_role": "core",
+          "applicable": true,
+          "checkpoint_id": "ia.xml-sitemap",
+          "legacy_id": "1.3",
+          "ar_practice_ids": [
+            "AR-FIND-03"
+          ],
+          "ar_mapping": "full",
+          "stage": "find",
+          "strength": "SHOULD",
+          "strength_source": "agentready",
+          "evidence_type": "measured_study",
+          "fix": {
+            "summary": "Publish an XML sitemap and reference it in robots.txt.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Generate a sitemap.xml with a urlset or a sitemapindex root element.",
+                "code_example": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n  <url><loc>https://example.com/</loc><lastmod>2026-10-01</lastmod></url>\n</urlset>",
+                "language": "xml"
+              },
+              {
+                "order": 2,
+                "action": "Add a Sitemap directive to robots.txt.",
+                "code_example": "Sitemap: https://example.com/sitemap.xml",
+                "language": "text"
+              }
+            ],
+            "skill": {
+              "name": "ai-content-discovery",
+              "anchor": "ia.xml-sitemap"
+            }
+          },
+          "verify": {
+            "command": "curl -sf https://example.com/sitemap.xml",
+            "expect": "HTTP 200 with an XML body that contains urlset or sitemapindex",
+            "rescan": "isagentready results example.com --checkpoint ia.xml-sitemap"
+          },
+          "failure": null,
+          "aggregate": null,
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [
+              "2026-10-30"
+            ],
+            "retired": null,
+            "replaced_by": null
+          },
+          "methodology_version": "2026-08-24"
+        }
+      ],
+      "id": "discovery",
+      "percentage": 50,
+      "applicable_score": 15,
+      "applicable_max_score": 30,
+      "applicable": true,
+      "grade": "C",
+      "available": true,
+      "completeness": "complete"
+    }
+  ],
+  "schema_version": "3",
+  "issues": [],
+  "access_blockers": [],
+  "scanned_at": "2026-09-10T10:00:00.000000Z",
+  "report_url": "/en/scan/example.com",
+  "snapshot_url": "/en/scan/example.com/snapshots/22222222-2222-4222-8222-222222222222",
+  "score_context": {
+    "scope": "applicable_stable_web_signals",
+    "outcome_validation": "not_a_prediction_of_agent_task_success",
+    "methodology_version": "2026-08-24",
+    "detected_surfaces": [
+      "website"
+    ],
+    "completeness": "legacy_unknown",
+    "measured_coverage": null
+  },
+  "training_exposure": null,
+  "contract_version": "3.2",
+  "stage_summary": {
+    "find": {
+      "pass": 1,
+      "partial": 0,
+      "fail": 1,
+      "skip": 0
+    },
+    "read": {
+      "pass": 0,
+      "partial": 0,
+      "fail": 0,
+      "skip": 0
+    },
+    "act": {
+      "pass": 0,
+      "partial": 0,
+      "fail": 0,
+      "skip": 0
+    }
+  },
+  "spec_alignment": {
+    "agentready_spec": "2.0",
+    "url": "https://www.agentready.org/",
+    "license": "MIT",
+    "methodology_version": "2026-08-24",
+    "methodology_url": "/api/v2/methodology/2026-08-24",
+    "scoring_url": "/api/v2/methodology/2026-08-24/scoring",
+    "checkpoints_url": "/api/v2/checkpoints?version=2026-08-24",
+    "changelog_url": "/api/v2/methodology/changelog"
+  }
+}

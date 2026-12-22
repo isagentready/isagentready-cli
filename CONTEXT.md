@@ -37,7 +37,7 @@ Use these steps to improve a site:
 3. Apply the steps in `fix.steps`.
 4. Run `verify.command` for a fast check. Then run `isagentready verify ia.a2a-agent-card example.com --rescan --json`. The server caches a scan for about 1 hour, so an unchanged `fail` inside that hour can be the old result.
 
-Each checkpoint has a stable id (`ia.<slug>`) and a legacy id (`4.3`). All commands accept both. In scan results, `id` is the legacy id and `stable_id` is the stable id.
+Each checkpoint has a stable id (`ia.<slug>`) and a legacy id (`4.3`). All commands accept both. In scan results, `id` is the legacy id and `checkpoint_id` is the stable id. A checkpoint that started in methodology `2027-01` has no legacy id: its `id` is the stable id. When a methodology replaced a checkpoint, `verify` and `results --checkpoint` return the checkpoint that replaced it. Read `checkpoint_id` in the answer.
 
 The contract fields for each checkpoint are `stage` (find, read, act), `strength` (MUST, SHOULD, MAY or null), `evidence_type`, `ar_practice_ids`, `ar_mapping`, `failure`, `fix`, `verify`, `aggregate` and `methodology_version`. These fields are optional. An older server does not send them.
 
@@ -60,7 +60,7 @@ isagentready results example.com --json --fields domain,overall_score,letter_gra
 isagentready results example.com --json --fields domain,categories.label,categories.checkpoints.id,categories.checkpoints.status
 
 # Failing checkpoints with the failure reason
-isagentready results example.com --failing --json --fields categories.checkpoints.stable_id,categories.checkpoints.failure
+isagentready results example.com --failing --json --fields categories.checkpoints.checkpoint_id,categories.checkpoints.failure
 ```
 
 ### `--dry-run` validates a URL without a scan
@@ -128,7 +128,8 @@ The schema also gives the exit codes and the output JSON shape of each command.
 - **Checkpoints:** a versioned set. Run `isagentready checkpoints` for the live list.
 - **Stages:** Find, Read and Act, from the [agentready.org](https://www.agentready.org/) spec.
 - **Strength and stage do not change the score.** The spec is separate from the scoring weights.
-- **Score:** 0-100 (weighted average)
+- **Score:** 0-100 (weighted average of the categories that apply)
+- **Categories in JSON:** the five `categories` of a scan hold the evidence. Under methodology `2027-01` their `weight` is 0, because four headline categories make the score. Use `overall_score`, and `issues` for the findings that change it. A checkpoint with `score_role` `bonus` or `informational` does not change the score.
 - **Weights and grade bands:** run `isagentready methodology --scoring`.
 - **Changes:** run `isagentready methodology --changelog`.
 - **Fail rates:** `aggregate.rates` comes from the latest published benchmark. `aggregate.benchmark_version` names it.

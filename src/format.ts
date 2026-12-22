@@ -7,7 +7,12 @@ import type {
   CheckpointList,
   Fix,
   MethodologyDocument,
+  GradeBand,
+  HeadlineCategory,
   RankingsResponse,
+  ReportCheckpoint,
+  ReportIssue,
+  ScanReport,
   ScanResult,
   ScoringDocument,
   Verify,
@@ -71,7 +76,7 @@ export const truncate = (s: string, max: number): string =>
 const TAG_SEPARATOR = " · ";
 const MESSAGE_WIDTH = 100;
 
-type TagSource = Pick<Checkpoint, "id" | "stable_id" | "legacy_id" | "stage" | "strength">;
+type TagSource = Pick<Checkpoint, "id" | "checkpoint_id" | "stable_id" | "legacy_id" | "stage" | "strength">;
 
 /** Stable id, stage and strength, when the server sends them. */
 const specTags = (cp: TagSource): string[] =>
@@ -126,21 +131,99 @@ const verboseCheckpointLines = (cp: Checkpoint, domain: string): string[] => {
   return lines;
 };
 
-export const formatScanResult = (scan: ScanResult, verbose = false): string => {
+const percentLine = (percentage: number, label: string, weight: number | null): string =>
+  `  ${scoreBar(percentage, 100, 15)} ${pad(scoreColor(percentage)(`${percentage}%`), 12)} ${white(label)}${weight === null ? "" : ` ${dim(`(${weight}% weight)`)}`}`;
+
+const headlineLine = (category: HeadlineCategory): string => {
+  if (category.state === "scored" && category.percentage !== null) {
+    return percentLine(category.percentage, category.label, category.weight);
+  }
+  const state = category.state === "not_applicable" ? "not applicable" : "score unavailable";
+  return `  ${white(category.label)} ${dim(state)}`;
+};
+
+const reportCheckpointLines = (cp: ReportCheckpoint, domain: string): string[] => {
+  const points = cp.score === null || cp.max_score === null ? "" : ` ${dim(`${cp.score}/${cp.max_score}`)}`;
+  const tags = [cp.checkpoint_id, cp.stage?.toUpperCase(), cp.strength].filter(Boolean).join(TAG_SEPARATOR);
+  const lines = [`    ${statusIcon(cp.applicable ? cp.status : "skip")} ${cp.name}${points}  ${dim(tags)}`];
+  if (cp.details) lines.push(`      ${dim(truncate(cp.details, 80))}`);
+  if (cp.applicable && (cp.status === "fail" || cp.status === "partial")) {
+    lines.push(...fixLines(cp.fix ?? undefined, cp.verify ?? undefined, domain, "      "));
+  }
+  return lines;
+};
+
+const MAX_RECOMMENDATIONS = 5;
+
+const issueLines = (issue: ReportIssue): string[] => {
+  const tags = [issue.checkpoint_id, issue.stage?.toUpperCase(), issue.strength].filter(Boolean).join(TAG_SEPARATOR);
+  const delta = issue.score_impact?.score_delta ?? 0;
+  const gain = delta > 0 ? `  ${green(`+${delta}`)}` : "";
+  const lines = [`  ${statusIcon(issue.status)} ${issue.name}${gain}  ${dim(tags)}`];
+  if (issue.recommendation) lines.push(`    ${dim(truncate(issue.recommendation, 80))}`);
+  return lines;
+};
+
+const reportLines = (report: ScanReport, verbose: boolean): string[] => {
+  const lines: string[] = [];
+  const { blocker, remedy } = report.access_gate;
+  if (blocker) {
+    lines.push(`  ${red("✗")} ${blocker.message.text}`);
+    if (remedy) lines.push(`    ${remedy.message.text}`);
+    lines.push("");
+  }
+  const checkpointLines = (checkpoints: ReportCheckpoint[]): string[] =>
+    verbose && checkpoints.length > 0
+      ? [...checkpoints.flatMap((cp) => reportCheckpointLines(cp, report.domain)), ""]
+      : [];
+  lines.push(bold("  Categories"), "");
+  for (const category of report.categories) {
+    lines.push(headlineLine(category), ...checkpointLines(category.checkpoints));
+  }
+  if (!verbose) {
+    lines.push("");
+    if (report.issues.length > 0) {
+      lines.push(bold("  Top recommendations"), "");
+      lines.push(...report.issues.slice(0, MAX_RECOMMENDATIONS).flatMap(issueLines), "");
+    }
+    return lines;
+  }
+  const panels = report.panels.filter((panel) => panel.checkpoints.length > 0);
+  if (panels.length > 0) lines.push(bold("  Not in the score"), "");
+  for (const panel of panels) lines.push(`  ${white(panel.label)}`, ...checkpointLines(panel.checkpoints));
+  return lines;
+};
+
+const footerLines = (scan: ScanResult): string[] => [
+  dim(`  Full report: https://isagentready.com/scan/${scan.domain}`),
+  "",
+];
+
+/**
+ * Text for `scan` and `results`. `report` holds the headline categories of a scan under
+ * methodology 2027-01. The categories of the scan itself have no weight there.
+ */
+export const formatScanResult = (
+  scan: ScanResult,
+  verbose = false,
+  report: ScanReport | null = null
+): string => {
   const lines: string[] = headerLines(scan);
 
   lines.push("");
 
+  if (report) return [...lines, ...reportLines(report, verbose), ...footerLines(scan)].join("\n");
+
   if (scan.categories?.length) {
+    const weighted = scan.categories.some((cat) => cat.weight > 0);
     lines.push(bold("  Categories"));
+    if (!weighted) lines.push(dim("  These evidence categories have no weight. The full report shows the scored categories."));
     lines.push("");
 
     for (const cat of scan.categories) {
       if (typeof cat.score === "number") {
-        const pct = cat.max_score > 0 ? Math.round((cat.score / cat.max_score) * 100) : 0;
-        lines.push(
-          `  ${scoreBar(cat.score, cat.max_score, 15)} ${pad(scoreColor(pct)(`${pct}%`), 12)} ${white(cat.label)} ${dim(`(${cat.weight}% weight)`)}`
-        );
+        const pct = cat.percentage ?? (cat.max_score > 0 ? Math.round((cat.score / cat.max_score) * 100) : 0);
+        lines.push(percentLine(pct, cat.label, weighted ? cat.weight : null));
       } else {
         lines.push(`  ${white(cat.label)} ${dim("score unavailable")}`);
       }
@@ -175,17 +258,21 @@ export const formatScanResult = (scan: ScanResult, verbose = false): string => {
     }
   }
 
-  lines.push(dim(`  Full report: https://isagentready.com/scan/${scan.domain}`));
-  lines.push("");
+  lines.push(...footerLines(scan));
 
   return lines.join("\n");
 };
 
 const explainHint = (cp: TagSource): string => dim(`  Details: isagentready explain ${stableIdOf(cp) ?? cp.id}`);
 
+/** The checkpoints that count in the score come first, then the bonus, then the information. */
+const UNSCORED_ROLES = ["bonus", "informational"];
+
+const roleRank = (cp: Checkpoint): number => UNSCORED_ROLES.indexOf(cp.score_role ?? "") + 1;
+
 /** Text for `results <domain> --failing`. */
 export const formatFailingResult = (scan: ScanResult, verbose = false): string => {
-  const failing = allCheckpoints(scan).filter(isFailing);
+  const failing = [...allCheckpoints(scan).filter(isFailing)].sort((a, b) => roleRank(a) - roleRank(b));
   const lines = headerLines(scan);
   lines.push("");
 
@@ -196,7 +283,8 @@ export const formatFailingResult = (scan: ScanResult, verbose = false): string =
 
   lines.push(bold(`  ${failing.length} failing checkpoints`), "");
   for (const cp of failing) {
-    lines.push(`  ${statusIcon(cp.status)} ${cp.name}  ${dim(idTags(cp))}`);
+    const unscored = roleRank(cp) > 0 ? `${TAG_SEPARATOR}not in the score` : "";
+    lines.push(`  ${statusIcon(cp.status)} ${cp.name}  ${dim(`${idTags(cp)}${unscored}`)}`);
     lines.push(`    ${dim(truncate(cp.failure?.message ?? cp.details, MESSAGE_WIDTH))}`);
     if (verbose) lines.push(...fixLines(cp.fix, cp.verify, scan.domain, "    "));
   }
@@ -373,16 +461,41 @@ export const formatMethodology = (doc: MethodologyDocument): string => {
 export const formatChangelog = (doc: ChangelogDocument): string =>
   ["", bold("  Methodology changelog"), "", ...doc.changelog.flatMap(changelogLines), ""].join("\n");
 
+const CATEGORY_LABELS: Record<string, string> = {
+  access_discovery: "Access and discovery",
+  readable_content: "Readable content",
+  interaction: "Interaction",
+  agent_interfaces: "Agent interfaces",
+  discovery: "AI Content Discovery",
+  structured_data: "AI Search Signals",
+  semantics: "Content & Semantics",
+  agent_protocols: "Agent Protocols",
+  security: "Security & Trust",
+};
+
+const MAX_SCORE = 100;
+
+/** "B   75-89": a band ends one point below the next higher band. */
+const bandLines = (bands: GradeBand[]): string[] => {
+  const sorted = [...bands].sort((a, b) => b.min_score - a.min_score);
+  return sorted.map((band, index) => {
+    const above = sorted[index - 1];
+    return `    ${pad(band.grade, 3)} ${band.min_score}-${above ? above.min_score - 1 : MAX_SCORE}`;
+  });
+};
+
 /** Text for `methodology --scoring`. */
 export const formatScoring = (doc: ScoringDocument): string => {
   const lines = ["", bold(`  Scoring ${doc.version}`)];
   lines.push(
     ...section(
       "Category weights",
-      (doc.categories ?? []).map((c) => `    ${pad(c.label ?? c.category, 24)} ${c.weight}%`)
+      Object.entries(doc.category_weights ?? {}).map(
+        ([category, weight]) => `    ${pad(CATEGORY_LABELS[category] ?? category, 24)} ${Math.round(weight * 100)}%`
+      )
     )
   );
-  lines.push(...section("Grades", (doc.grade_bands ?? []).map((band) => `    ${pad(band.grade, 3)} ${band.min}-${band.max}`)));
+  lines.push(...section("Grades", bandLines(doc.grade_bands ?? [])));
   lines.push("");
   return lines.join("\n");
 };

@@ -1,6 +1,62 @@
 {
-  "version": "2026-11-02",
-  "categories": [{ "category": "agent_protocols", "label": "Agent Protocols", "weight": 15 }],
-  "checkpoints": [{ "id": "ia.a2a-agent-card", "legacy_id": "4.3", "max_score": 10, "score_role": "bonus" }],
-  "grade_bands": [{ "grade": "A+", "min": 95, "max": 100 }]
+  "version": "2027-01",
+  "spec": {
+    "href": "/api/v2/methodology/2027-01"
+  },
+  "category_weights": {
+    "access_discovery": 0.35,
+    "readable_content": 0.35,
+    "interaction": 0.15,
+    "agent_interfaces": 0.15
+  },
+  "grade_bands": [
+    {
+      "min_score": 90,
+      "grade": "A"
+    },
+    {
+      "min_score": 75,
+      "grade": "B"
+    },
+    {
+      "min_score": 60,
+      "grade": "C"
+    },
+    {
+      "min_score": 40,
+      "grade": "D"
+    },
+    {
+      "min_score": 0,
+      "grade": "F"
+    }
+  ],
+  "score_roles": {
+    "gate": "Access gate: a fail makes the scan not measurable, with no score and no grade.",
+    "headline": "Counts in its headline category.",
+    "bonus": "Counts in the bonus adoption percentage only.",
+    "informational": "Shown only; no score.",
+    "hygiene": "Web security hygiene panel; no score.",
+    "usage_preference": "AI usage preference; reported, no pass or fail."
+  },
+  "checkpoints": [
+    {
+      "id": "ia.bot-accessibility",
+      "legacy_id": "1.8",
+      "category": "discovery",
+      "max_score": null,
+      "score_role": "gate",
+      "evidence_tier": "standard",
+      "maturity": "essential"
+    },
+    {
+      "id": "ia.ai-crawler-directives",
+      "legacy_id": "1.2",
+      "category": "discovery",
+      "max_score": 20,
+      "score_role": "headline",
+      "evidence_tier": "standard",
+      "maturity": "essential"
+    }
+  ]
 }

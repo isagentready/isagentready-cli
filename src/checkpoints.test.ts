@@ -10,6 +10,7 @@ import {
   filterFailing,
   findCheckpoint,
   fillPlaceholders,
+  headlineReport,
   runCheckpoints,
   runExplain,
   runMethodology,
@@ -23,6 +24,10 @@ import methodology from "./fixtures/methodology.json" with { type: "json" };
 import changelog from "./fixtures/changelog.json" with { type: "json" };
 import scoring from "./fixtures/scoring.json" with { type: "json" };
 import scanContract from "./fixtures/scan-contract.json" with { type: "json" };
+import report2027 from "./fixtures/report-2027-01.json" with { type: "json" };
+import retired from "./fixtures/checkpoint-retired.json" with { type: "json" };
+import scan2026 from "./fixtures/scan-2026-08-24.json" with { type: "json" };
+import scan2027 from "./fixtures/scan-2027-01.json" with { type: "json" };
 import scanLegacy from "./fixtures/scan-legacy.json" with { type: "json" };
 
 const childProcess = vi.hoisted(() => ({
@@ -354,6 +359,85 @@ describe("runResultsCheckpoint", () => {
       ok: false,
       error: { exitCode: EXIT.NOT_FOUND, message: "No checkpoint ia.nope in the scan result for example.com." },
     });
+  });
+});
+
+describe("a scan under methodology 2027-01", () => {
+  it.each(["ia.robots-txt", "1.1", "ia.semantic-structure", "ia.trust-pages"])(
+    "finds %s without a catalog request",
+    async (id) => {
+      mockFetch.mockResolvedValueOnce(jsonResponse(scan2027));
+
+      const result = await runResultsCheckpoint("example.com", id);
+
+      expect(result.ok && [stableIdOf(result.data.checkpoint), legacyIdOf(result.data.checkpoint)]).toContain(id);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each(["3.4", "ia.landmarks-aria"])("follows %s to the checkpoint that replaced it", async (id) => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(scan2027)).mockResolvedValueOnce(jsonResponse(retired));
+
+    const result = await runVerify(id, "example.com");
+
+    expect(result).toMatchObject({
+      ok: true,
+      data: { checkpoint_id: "ia.semantic-structure", status: "fail", methodology_version: "2027-01" },
+      exitCode: EXIT.CHECK_FAILED,
+    });
+  });
+
+  it("says that a methodology retired a checkpoint without a replacement in the scan", async () => {
+    const lifecycle = { ...retired.lifecycle, replaced_by: null };
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse(scan2027))
+      .mockResolvedValueOnce(jsonResponse({ ...retired, lifecycle }));
+
+    const result = await runVerify("3.4", "example.com");
+
+    expect(result).toEqual({
+      ok: false,
+      error: {
+        exitCode: EXIT.NOT_FOUND,
+        message: "No checkpoint 3.4 in the scan result for example.com. Methodology 2027-01 retired this checkpoint.",
+      },
+    });
+  });
+
+  it("names both versions when an older scan has no such checkpoint", async () => {
+    const lifecycle = { introduced: "2027-01", revised: [], retired: null, replaced_by: null };
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse(scan2026))
+      .mockResolvedValueOnce(jsonResponse({ ...definition, id: "ia.semantic-structure", legacy_id: null, lifecycle }));
+
+    const result = await runVerify("ia.semantic-structure", "example.com");
+
+    expect(!result.ok && result.error.message).toContain(
+      "The scan uses methodology 2026-08-24, and this checkpoint started in 2027-01."
+    );
+  });
+});
+
+describe("headlineReport", () => {
+  const scan = scan2027 as unknown as ScanResult;
+
+  it("gets the report of a scan whose categories have no weight", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(report2027));
+    expect(await headlineReport(scan)).toEqual(report2027);
+    expect(requestedUrls()[0]).toContain("/api/v2/scans/example.com/report");
+  });
+
+  it("sends no request for a scan with category weights", async () => {
+    expect(await headlineReport(scan2026 as unknown as ScanResult)).toBeNull();
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("gives null for the report of another scan and for a failed request", async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ ...report2027, id: "another-scan" }))
+      .mockResolvedValueOnce(jsonResponse({ detail: "report_contract_v3" }, 409));
+    expect(await headlineReport(scan)).toBeNull();
+    expect(await headlineReport(scan)).toBeNull();
   });
 });
 

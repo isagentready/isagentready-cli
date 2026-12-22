@@ -4,6 +4,7 @@ import {
   getMethodology,
   getMethodologyChangelog,
   getMethodologyScoring,
+  getScanReport,
   getScanResults,
   listCheckpoints,
   pollUntilComplete,
@@ -19,6 +20,7 @@ import type {
   Failure,
   MethodologyDocument,
   TrainingExposureCheck,
+  ScanReport,
   ScanResult,
   ScoringDocument,
   Verify,
@@ -54,7 +56,7 @@ export interface CommandError {
 
 export type CommandResult<T> = { ok: true; data: T; exitCode?: ExitCode } | { ok: false; error: CommandError };
 
-type IdSource = Pick<Checkpoint, "id" | "stable_id" | "legacy_id">;
+type IdSource = Pick<Checkpoint, "id" | "checkpoint_id" | "stable_id" | "legacy_id">;
 
 const STABLE_PREFIX = "ia.";
 const FAILING_STATUSES: readonly CheckpointStatus[] = ["fail", "partial"];
@@ -63,7 +65,7 @@ const isStableId = (id: string): boolean => id.startsWith(STABLE_PREFIX);
 
 /** The stable id (`ia.<slug>`), or null when the server sends only the legacy id. */
 export const stableIdOf = (cp: IdSource): string | null =>
-  cp.stable_id ?? (isStableId(cp.id) ? cp.id : null);
+  cp.checkpoint_id ?? cp.stable_id ?? (isStableId(cp.id) ? cp.id : null);
 
 /** The legacy id (`4.3`), or null when the server sends only the stable id. */
 export const legacyIdOf = (cp: IdSource): string | null =>
@@ -74,11 +76,12 @@ export const isFailing = (cp: Pick<Checkpoint, "status" | "applicable">): boolea
   cp.applicable !== false && FAILING_STATUSES.includes(cp.status);
 
 const matchesId = (cp: IdSource, id: string): boolean =>
-  cp.id === id || cp.stable_id === id || cp.legacy_id === id;
+  [cp.id, cp.checkpoint_id, cp.stable_id, cp.legacy_id].includes(id);
 
 /** A training exposure check has no score. The CLI shows it as a skipped checkpoint and keeps the server status. */
 const fromExposureCheck = (check: TrainingExposureCheck): Checkpoint => ({
   id: check.id,
+  ...(check.checkpoint_id == null ? {} : { checkpoint_id: check.checkpoint_id }),
   ...(check.stable_id === undefined ? {} : { stable_id: check.stable_id }),
   ...(check.legacy_id === undefined ? {} : { legacy_id: check.legacy_id }),
   name: check.name,
@@ -261,8 +264,56 @@ const scanContext = (scan: ScanResult, domain: string): Omit<CheckpointInScan, "
   methodology_version: scan.methodology_version ?? null,
 });
 
-const missingInScan = (id: string, domain: string): { ok: false; error: CommandError } =>
-  fail(`No checkpoint ${id} in the scan result for ${domain}.`, EXIT.NOT_FOUND);
+const definitionOf = async (id: string): Promise<CheckpointDefinition | null> => {
+  try {
+    return await getCheckpoint(id);
+  } catch {
+    return null;
+  }
+};
+
+/** Why the scan has no result for a checkpoint of the catalog. */
+const absenceReason = (definition: CheckpointDefinition, scan: ScanResult): string => {
+  const retired = definition.lifecycle?.retired;
+  if (retired) return ` Methodology ${retired} retired this checkpoint.`;
+  return scan.methodology_version
+    ? ` The scan uses methodology ${scan.methodology_version}, and this checkpoint started in ${definition.lifecycle?.introduced ?? "another version"}.`
+    : "";
+};
+
+type Located = { ok: true; checkpoint: Checkpoint } | { ok: false; error: CommandError };
+
+/**
+ * Finds a checkpoint in a scan. For an id that is not in the scan, the catalog gives
+ * the other id of the checkpoint, or the checkpoint that replaced it.
+ */
+const locateCheckpoint = async (scan: ScanResult, id: string, domain: string): Promise<Located> => {
+  const direct = findCheckpoint(scan, id);
+  if (direct) return { ok: true, checkpoint: direct };
+  const missing = `No checkpoint ${id} in the scan result for ${domain}.`;
+  const definition = await definitionOf(id);
+  if (!definition) return fail(missing, EXIT.NOT_FOUND);
+  const others = [definition.id, definition.legacy_id, definition.lifecycle?.replaced_by];
+  for (const other of others) {
+    const checkpoint = other ? findCheckpoint(scan, other) : null;
+    if (checkpoint) return { ok: true, checkpoint };
+  }
+  return fail(`${missing}${absenceReason(definition, scan)}`, EXIT.NOT_FOUND);
+};
+
+/**
+ * Gets report 4.0 for a scan whose categories have no weight (methodology 2027-01).
+ * The report only adds detail to the text output, so a failed request gives null.
+ */
+export const headlineReport = async (scan: ScanResult): Promise<ScanReport | null> => {
+  if (scan.status !== "completed" || (scan.categories ?? []).some((category) => category.weight > 0)) return null;
+  try {
+    const report = await getScanReport(scan.domain);
+    return report.id === scan.id ? report : null;
+  } catch {
+    return null;
+  }
+};
 
 /** Gets one checkpoint from the latest result, with the contract fields. */
 export const runResultsCheckpoint = async (domain: string, id: string): Promise<CommandResult<CheckpointInScan>> => {
@@ -276,9 +327,9 @@ export const runResultsCheckpoint = async (domain: string, id: string): Promise<
   const fetched = await fetchScan(domain, false);
   if (!fetched.ok) return fetched;
 
-  const checkpoint = findCheckpoint(fetched.scan, cleanId);
-  if (!checkpoint) return missingInScan(cleanId, fetched.domain);
-  return { ok: true, data: { ...scanContext(fetched.scan, fetched.domain), checkpoint } };
+  const located = await locateCheckpoint(fetched.scan, cleanId, fetched.domain);
+  if (!located.ok) return located;
+  return { ok: true, data: { ...scanContext(fetched.scan, fetched.domain), checkpoint: located.checkpoint } };
 };
 
 /**
@@ -376,8 +427,9 @@ export const runVerify = async (
   const fetched = await fetchScan(cleanDomain, false);
   if (!fetched.ok) return fetched;
 
-  const cp = findCheckpoint(fetched.scan, cleanId);
-  if (!cp) return missingInScan(cleanId, cleanDomain);
+  const located = await locateCheckpoint(fetched.scan, cleanId, cleanDomain);
+  if (!located.ok) return located;
+  const cp = located.checkpoint;
 
   const found = await lookupVerify(cp);
   const checkpointId = stableIdOf(cp) ?? found?.stableId ?? cp.id;

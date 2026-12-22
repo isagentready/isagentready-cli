@@ -1,0 +1,1195 @@
+{
+  "schema_version": "4",
+  "contract_version": "4.0",
+  "id": "fd7e662c-f565-4eaa-81b1-fd0897c90100",
+  "domain": "example.com",
+  "status": "completed",
+  "methodology_version": "2027-01",
+  "outcome": {
+    "status": "scored",
+    "reason": null
+  },
+  "overall_score": 52,
+  "letter_grade": "D",
+  "grade_bands": [
+    {
+      "grade": "A",
+      "min_score": 90
+    },
+    {
+      "grade": "B",
+      "min_score": 75
+    },
+    {
+      "grade": "C",
+      "min_score": 60
+    },
+    {
+      "grade": "D",
+      "min_score": 40
+    },
+    {
+      "grade": "F",
+      "min_score": 0
+    }
+  ],
+  "access_gate": {
+    "passed": true,
+    "checkpoint": {
+      "checkpoint_id": "ia.bot-accessibility",
+      "legacy_ids": [
+        "1.8"
+      ],
+      "name": "HTTP bot accessibility",
+      "role": "gate",
+      "status": "pass",
+      "share": 1,
+      "score": null,
+      "max_score": null,
+      "applicable": false,
+      "reason_code": null,
+      "details": "Page returned HTTP 200 - accessible to bots.",
+      "recommendation": null,
+      "stage": "find",
+      "strength": "MUST",
+      "fix": {
+        "summary": "Return HTTP 200 to legitimate bots and do not block them in the WAF or CDN.",
+        "steps": [
+          {
+            "order": 1,
+            "action": "Request the home page with a bot user agent and record the HTTP status.",
+            "code_example": null,
+            "language": null
+          },
+          {
+            "order": 2,
+            "action": "When the status is 401 or 403, add a WAF or CDN rule that allows known AI user agents.",
+            "code_example": "map $http_user_agent $is_ai_bot {\n  default       0;\n  \"~*GPTBot\"    1;\n  \"~*ClaudeBot\" 1;\n}",
+            "language": "nginx"
+          },
+          {
+            "order": 3,
+            "action": "Keep rate limits, but do not answer verified AI crawlers with a challenge page.",
+            "code_example": null,
+            "language": null
+          }
+        ],
+        "skill": {
+          "name": "ai-content-discovery",
+          "anchor": "ia.bot-accessibility"
+        }
+      },
+      "verify": {
+        "command": "curl -s -o /dev/null -w '%{http_code}\\n' -A 'GPTBot/1.0' https://example.com/",
+        "expect": "200",
+        "rescan": "isagentready results example.com --checkpoint ia.bot-accessibility"
+      },
+      "failure": null,
+      "lifecycle": {
+        "introduced": "2026-08-24",
+        "revised": [
+          "2027-01"
+        ],
+        "retired": null,
+        "replaced_by": null
+      }
+    },
+    "blocker": null,
+    "remedy": null,
+    "robots_policy": null
+  },
+  "categories": [
+    {
+      "id": "access_discovery",
+      "label": "Access and discovery",
+      "weight": 35,
+      "state": "scored",
+      "score": 55,
+      "max_score": 65,
+      "percentage": 85,
+      "grade": "B",
+      "unavailable_reason": null,
+      "checkpoints": [
+        {
+          "checkpoint_id": "ia.ai-crawler-directives",
+          "legacy_ids": [
+            "1.2"
+          ],
+          "name": "AI crawler directives",
+          "role": "headline",
+          "status": "pass",
+          "share": 1,
+          "score": 20,
+          "max_score": 20,
+          "applicable": true,
+          "reason_code": null,
+          "details": "robots.txt is unavailable, so RFC 9309 permits crawlers by default.",
+          "recommendation": null,
+          "stage": "find",
+          "strength": "MUST",
+          "fix": {
+            "summary": "Let the common AI user agents fetch your public pages in robots.txt.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Find the rules in robots.txt that block AI user agents such as GPTBot, ClaudeBot and PerplexityBot.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 2,
+                "action": "Add an explicit Allow group for each AI user agent that may fetch your public pages.",
+                "code_example": "User-agent: GPTBot\nAllow: /\n\nUser-agent: ClaudeBot\nAllow: /\n\nUser-agent: PerplexityBot\nAllow: /",
+                "language": "text"
+              },
+              {
+                "order": 3,
+                "action": "Keep Disallow rules only for private paths, for example /account.",
+                "code_example": null,
+                "language": null
+              }
+            ],
+            "skill": {
+              "name": "ai-content-discovery",
+              "anchor": "ia.ai-crawler-directives"
+            }
+          },
+          "verify": {
+            "command": "curl -sf https://example.com/robots.txt",
+            "expect": "No Disallow: / rule applies to GPTBot, ClaudeBot or the * group",
+            "rescan": "isagentready results example.com --checkpoint ia.ai-crawler-directives"
+          },
+          "failure": null,
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [
+              "2027-01"
+            ],
+            "retired": null,
+            "replaced_by": null
+          }
+        },
+        {
+          "checkpoint_id": "ia.meta-robots",
+          "legacy_ids": [
+            "1.5"
+          ],
+          "name": "Meta robots / X-Robots-Tag",
+          "role": "headline",
+          "status": "pass",
+          "share": 1,
+          "score": 15,
+          "max_score": 15,
+          "applicable": true,
+          "reason_code": null,
+          "details": "No restrictive meta robots or X-Robots-Tag directives found.",
+          "recommendation": null,
+          "stage": "find",
+          "strength": "MUST",
+          "fix": {
+            "summary": "Remove restrictive robots directives from pages that agents must use.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Find noindex, nofollow, nosnippet, noai or noimageai in meta robots tags and in X-Robots-Tag headers.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 2,
+                "action": "Remove the directives from public pages, or set index and follow.",
+                "code_example": "<meta name=\"robots\" content=\"index, follow\">",
+                "language": "html"
+              }
+            ],
+            "skill": {
+              "name": "ai-content-discovery",
+              "anchor": "ia.meta-robots"
+            }
+          },
+          "verify": {
+            "command": "curl -sI https://example.com/",
+            "expect": "No X-Robots-Tag header with noindex, noai or nosnippet",
+            "rescan": "isagentready results example.com --checkpoint ia.meta-robots"
+          },
+          "failure": null,
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [],
+            "retired": null,
+            "replaced_by": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "readable_content",
+      "label": "Readable content",
+      "weight": 35,
+      "state": "scored",
+      "score": 15,
+      "max_score": 80,
+      "percentage": 19,
+      "grade": "F",
+      "unavailable_reason": null,
+      "checkpoints": [
+        {
+          "checkpoint_id": "ia.server-rendered-content",
+          "legacy_ids": [
+            "3.1"
+          ],
+          "name": "Server-side rendered content",
+          "role": "headline",
+          "status": "partial",
+          "share": 0.25,
+          "score": 5,
+          "max_score": 20,
+          "applicable": true,
+          "reason_code": "ssr_text_limited",
+          "details": "Only 156 characters of visible text found. Content may rely on JavaScript.",
+          "recommendation": "Render meaningful content in the initial HTML with server-side rendering (SSR) or static site generation (SSG). This supports fetch-only crawlers and non-rendered retrieval while giving browser agents a reliable DOM and accessibility tree. See https://web.dev/articles/ai-agent-site-ux for current agent-friendly guidance.",
+          "stage": "read",
+          "strength": "MUST",
+          "fix": {
+            "summary": "Render the main content in the HTML response, without JavaScript.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Fetch the page without JavaScript and compare the text with the rendered page.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 2,
+                "action": "Enable server-side rendering or static generation for the main content.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 3,
+                "action": "Keep headings, body text and links in the initial HTML.",
+                "code_example": null,
+                "language": null
+              }
+            ],
+            "skill": {
+              "name": "content-semantics",
+              "anchor": "ia.server-rendered-content"
+            }
+          },
+          "verify": {
+            "command": "curl -sf https://example.com/",
+            "expect": "The HTML response contains the main headings and body text",
+            "rescan": "isagentready results example.com --checkpoint ia.server-rendered-content"
+          },
+          "failure": {
+            "reason_code": "ssr_text_limited",
+            "message": "The server HTML has little visible text.",
+            "observed": {},
+            "expected": "Meaningful text content in the initial HTML response"
+          },
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [],
+            "retired": null,
+            "replaced_by": null
+          }
+        },
+        {
+          "checkpoint_id": "ia.heading-hierarchy",
+          "legacy_ids": [
+            "3.2"
+          ],
+          "name": "Heading hierarchy",
+          "role": "headline",
+          "status": "fail",
+          "share": 0,
+          "score": 0,
+          "max_score": 10,
+          "applicable": true,
+          "reason_code": "headings_missing",
+          "details": "No headings found on the page.",
+          "recommendation": "Add a clear <h1> heading and use sequential heading levels (h1 -> h2 -> h3). Proper heading hierarchy helps AI agents understand page structure and content importance. See https://developer.mozilla.org/en-US/docs/Web/HTML/Element/Heading_Elements for heading element documentation.",
+          "stage": "read",
+          "strength": "MUST",
+          "fix": {
+            "summary": "Use one h1 and do not skip heading levels.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Give each page one h1 that names the main topic.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 2,
+                "action": "Use h2 for sections and h3 for subsections, without skipped levels.",
+                "code_example": "<h1>Pricing</h1>\n<h2>Plans</h2>\n<h3>Team plan</h3>",
+                "language": "html"
+              }
+            ],
+            "skill": {
+              "name": "content-semantics",
+              "anchor": "ia.heading-hierarchy"
+            }
+          },
+          "verify": {
+            "command": null,
+            "expect": null,
+            "rescan": "isagentready results example.com --checkpoint ia.heading-hierarchy"
+          },
+          "failure": {
+            "reason_code": "headings_missing",
+            "message": "The page has no headings.",
+            "observed": {},
+            "expected": null
+          },
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [],
+            "retired": null,
+            "replaced_by": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "interaction",
+      "label": "Interaction",
+      "weight": 15,
+      "state": "not_applicable",
+      "score": null,
+      "max_score": null,
+      "percentage": null,
+      "grade": null,
+      "unavailable_reason": null,
+      "checkpoints": [
+        {
+          "checkpoint_id": "ia.button-names",
+          "legacy_ids": [
+            "3.13"
+          ],
+          "name": "Button accessible names",
+          "role": "headline",
+          "status": "skip",
+          "share": null,
+          "score": null,
+          "max_score": 10,
+          "applicable": false,
+          "reason_code": null,
+          "details": "No buttons found - checkpoint skipped.",
+          "recommendation": null,
+          "stage": "act",
+          "strength": "SHOULD",
+          "fix": {
+            "summary": "Give each button a text or an aria-label.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Add visible text to each button, or an aria-label for icon buttons.",
+                "code_example": "<button type=\"button\" aria-label=\"Close dialog\"><svg aria-hidden=\"true\">...</svg></button>",
+                "language": "html"
+              }
+            ],
+            "skill": {
+              "name": "content-semantics",
+              "anchor": "ia.button-names"
+            }
+          },
+          "verify": {
+            "command": null,
+            "expect": null,
+            "rescan": "isagentready results example.com --checkpoint ia.button-names"
+          },
+          "failure": null,
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [],
+            "retired": null,
+            "replaced_by": null
+          }
+        },
+        {
+          "checkpoint_id": "ia.aria-hidden",
+          "legacy_ids": [
+            "3.14"
+          ],
+          "name": "aria-hidden misuse",
+          "role": "headline",
+          "status": "pass",
+          "share": 1,
+          "score": 10,
+          "max_score": 10,
+          "applicable": false,
+          "reason_code": null,
+          "details": "No aria-hidden=\"true\" usage found - no risk of accessibility tree corruption.",
+          "recommendation": null,
+          "stage": "read",
+          "strength": "SHOULD",
+          "fix": {
+            "summary": "Remove aria-hidden from the body and from focusable elements.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Remove aria-hidden=\"true\" from the body element.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 2,
+                "action": "Remove aria-hidden from containers with links, buttons and inputs, or add inert to the container. The scanner does not count focusable elements inside an inert subtree.",
+                "code_example": null,
+                "language": null
+              }
+            ],
+            "skill": {
+              "name": "content-semantics",
+              "anchor": "ia.aria-hidden"
+            }
+          },
+          "verify": {
+            "command": null,
+            "expect": null,
+            "rescan": "isagentready results example.com --checkpoint ia.aria-hidden"
+          },
+          "failure": null,
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [],
+            "retired": null,
+            "replaced_by": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "agent_interfaces",
+      "label": "Agent interfaces",
+      "weight": 15,
+      "state": "not_applicable",
+      "score": null,
+      "max_score": null,
+      "percentage": null,
+      "grade": null,
+      "unavailable_reason": null,
+      "checkpoints": [
+        {
+          "checkpoint_id": "ia.openapi",
+          "legacy_ids": [
+            "4.5"
+          ],
+          "name": "OpenAPI / API documentation",
+          "role": "headline",
+          "status": "fail",
+          "share": 0,
+          "score": 0,
+          "max_score": 20,
+          "applicable": false,
+          "reason_code": "openapi_missing",
+          "details": "No OpenAPI or Swagger documentation found.",
+          "recommendation": "Create an OpenAPI 3.x specification and serve it at /openapi.json or /.well-known/openapi to enable AI agents to discover and use your API.",
+          "stage": "act",
+          "strength": "SHOULD",
+          "fix": {
+            "summary": "Publish an OpenAPI 3.x document at /openapi.json and link it.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Generate an OpenAPI 3.1 document from the API code.",
+                "code_example": "{\n  \"openapi\": \"3.1.0\",\n  \"info\": {\"title\": \"Example API\", \"version\": \"1.0.0\"},\n  \"paths\": {\"/api/search\": {\"get\": {\"operationId\": \"search\", \"summary\": \"Search items\"}}}\n}",
+                "language": "json"
+              },
+              {
+                "order": 2,
+                "action": "Serve it at /openapi.json or /.well-known/openapi with HTTP 200.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 3,
+                "action": "Link it from the API catalog and a service-desc Link header.",
+                "code_example": null,
+                "language": null
+              }
+            ],
+            "skill": {
+              "name": "agent-protocols",
+              "anchor": "ia.openapi"
+            }
+          },
+          "verify": {
+            "command": "curl -sf https://example.com/openapi.json | jq -e '.openapi | startswith(\"3.\")'",
+            "expect": "exit code 0",
+            "rescan": "isagentready results example.com --checkpoint ia.openapi"
+          },
+          "failure": {
+            "reason_code": "openapi_missing",
+            "message": "No OpenAPI document was found.",
+            "observed": {},
+            "expected": "OpenAPI 3.x document at a well-known location"
+          },
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [
+              "2027-01"
+            ],
+            "retired": null,
+            "replaced_by": null
+          }
+        },
+        {
+          "checkpoint_id": "ia.openapi-quality",
+          "legacy_ids": [
+            "4.17"
+          ],
+          "name": "OpenAPI actionability quality",
+          "role": "headline",
+          "status": "skip",
+          "share": null,
+          "score": null,
+          "max_score": 10,
+          "applicable": false,
+          "reason_code": null,
+          "details": "Skipped - prerequisite check not met.",
+          "recommendation": null,
+          "stage": "act",
+          "strength": "SHOULD",
+          "fix": {
+            "summary": "Give each operation an operationId, a description, typed parameters and response schemas.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Add a unique operationId and a description to each operation.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 2,
+                "action": "Add a schema with a type to each parameter and each response.",
+                "code_example": "\"parameters\": [{\"name\": \"q\", \"in\": \"query\", \"required\": true, \"schema\": {\"type\": \"string\"}}]",
+                "language": "json"
+              }
+            ],
+            "skill": {
+              "name": "agent-protocols",
+              "anchor": "ia.openapi-quality"
+            }
+          },
+          "verify": {
+            "command": "curl -sf https://example.com/openapi.json | jq -e '[.paths[][] | objects | has(\"operationId\")] | all'",
+            "expect": "exit code 0",
+            "rescan": "isagentready results example.com --checkpoint ia.openapi-quality"
+          },
+          "failure": null,
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [],
+            "retired": null,
+            "replaced_by": null
+          }
+        }
+      ]
+    }
+  ],
+  "panels": [
+    {
+      "id": "bonus",
+      "label": "Emerging practices",
+      "note": "Emerging discovery files and protocols. They do not change the score.",
+      "adoption_percentage": 0,
+      "affects_headline": false,
+      "checkpoints": [
+        {
+          "checkpoint_id": "ia.llms-txt",
+          "legacy_ids": [
+            "1.4"
+          ],
+          "name": "llms.txt",
+          "role": "bonus",
+          "status": "fail",
+          "share": 0,
+          "score": 0,
+          "max_score": 15,
+          "applicable": true,
+          "reason_code": "llms_txt_missing",
+          "details": "No valid llms.txt found at /llms.txt.",
+          "recommendation": "Create an /llms.txt file with a markdown heading and relevant URLs to help LLMs understand your site.",
+          "stage": "read",
+          "strength": "SHOULD",
+          "fix": {
+            "summary": "Publish /llms.txt with an H1, a summary and Markdown links to your key pages on the canonical host.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Create /llms.txt with an H1 title and a one-line blockquote summary.",
+                "code_example": "# Example\n\n> Example sells project software for small teams.\n\n## Docs\n\n- [Quick start](https://example.com/docs/start): set up an account\n- [API reference](https://example.com/docs/api): REST endpoints",
+                "language": "markdown"
+              },
+              {
+                "order": 2,
+                "action": "Link only to pages on the canonical host that return HTTP 200.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 3,
+                "action": "Link /llms.txt from the home page or from a Link header so that agents find it.",
+                "code_example": null,
+                "language": null
+              }
+            ],
+            "skill": {
+              "name": "ai-content-discovery",
+              "anchor": "ia.llms-txt"
+            }
+          },
+          "verify": {
+            "command": "curl -sf https://example.com/llms.txt",
+            "expect": "HTTP 200 with a Markdown body that starts with an H1 and contains links",
+            "rescan": "isagentready results example.com --checkpoint ia.llms-txt"
+          },
+          "failure": {
+            "reason_code": "llms_txt_missing",
+            "message": "No llms.txt file was found.",
+            "observed": {},
+            "expected": "Markdown file with an H1 and links to pages on the same host"
+          },
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [],
+            "retired": null,
+            "replaced_by": null
+          }
+        },
+        {
+          "checkpoint_id": "ia.markdown-negotiation",
+          "legacy_ids": [
+            "1.7"
+          ],
+          "name": "Content negotiation (text/markdown)",
+          "role": "bonus",
+          "status": "fail",
+          "share": 0,
+          "score": 0,
+          "max_score": 15,
+          "applicable": true,
+          "reason_code": "markdown_response_is_html",
+          "details": "The Markdown request returned an HTML document (content-type: text/html; charset=utf-8).",
+          "recommendation": "Return real Markdown content or advertise a working Markdown mirror.",
+          "stage": "read",
+          "strength": "MAY",
+          "fix": {
+            "summary": "Return Markdown when a request sends Accept: text/markdown, and add Vary: Accept.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Generate a Markdown version of each content page.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 2,
+                "action": "Return the Markdown version with Content-Type text/markdown when the Accept header asks for it.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 3,
+                "action": "Add Vary: Accept so that caches keep the two formats apart.",
+                "code_example": "Content-Type: text/markdown; charset=utf-8\nVary: Accept",
+                "language": "text"
+              }
+            ],
+            "skill": {
+              "name": "ai-content-discovery",
+              "anchor": "ia.markdown-negotiation"
+            }
+          },
+          "verify": {
+            "command": "curl -s -o /dev/null -w '%{content_type}\\n' -H 'Accept: text/markdown' https://example.com/",
+            "expect": "text/markdown",
+            "rescan": "isagentready results example.com --checkpoint ia.markdown-negotiation"
+          },
+          "failure": {
+            "reason_code": "markdown_response_is_html",
+            "message": "The Markdown request returned HTML.",
+            "observed": {},
+            "expected": null
+          },
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [],
+            "retired": null,
+            "replaced_by": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "informational",
+      "label": "Experimental protocols",
+      "note": "Drafts with low adoption. They do not change the score.",
+      "adoption_percentage": null,
+      "affects_headline": false,
+      "checkpoints": [
+        {
+          "checkpoint_id": "ia.webmcp-declarative",
+          "legacy_ids": [
+            "4.1"
+          ],
+          "name": "WebMCP Declarative API",
+          "role": "informational",
+          "status": "fail",
+          "share": 0,
+          "score": null,
+          "max_score": null,
+          "applicable": false,
+          "reason_code": "webmcp_missing",
+          "details": "No WebMCP signals found.",
+          "recommendation": "Register tools with document.modelContext.registerTool().",
+          "stage": "act",
+          "strength": "SHOULD",
+          "fix": {
+            "summary": "Annotate your main forms with WebMCP toolname and tooldescription attributes.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Add toolname and tooldescription to each form that agents may use.",
+                "code_example": "<form toolname=\"search\" tooldescription=\"Search products by keyword\">\n  <input name=\"q\" toolparamdescription=\"Search keywords\">\n</form>",
+                "language": "html"
+              },
+              {
+                "order": 2,
+                "action": "Or register tools in JavaScript with document.modelContext.registerTool().",
+                "code_example": "document.modelContext.registerTool({\n  name: \"search\",\n  description: \"Search products\",\n  inputSchema: {type: \"object\", properties: {q: {type: \"string\"}}},\n  execute: async ({q}) => ({content: []})\n});",
+                "language": "javascript"
+              }
+            ],
+            "skill": {
+              "name": "agent-protocols",
+              "anchor": "ia.webmcp-declarative"
+            }
+          },
+          "verify": {
+            "command": "curl -sf https://example.com/",
+            "expect": "The HTML contains a form with toolname and tooldescription attributes",
+            "rescan": "isagentready results example.com --checkpoint ia.webmcp-declarative"
+          },
+          "failure": {
+            "reason_code": "webmcp_missing",
+            "message": "No WebMCP tools were found.",
+            "observed": {},
+            "expected": null
+          },
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [],
+            "retired": null,
+            "replaced_by": null
+          }
+        },
+        {
+          "checkpoint_id": "ia.webmcp-form-quality",
+          "legacy_ids": [
+            "4.7"
+          ],
+          "name": "Declarative Form Quality",
+          "role": "informational",
+          "status": "skip",
+          "share": null,
+          "score": null,
+          "max_score": null,
+          "applicable": false,
+          "reason_code": null,
+          "details": "Skipped - prerequisite check not met.",
+          "recommendation": null,
+          "stage": "act",
+          "strength": "SHOULD",
+          "fix": {
+            "summary": "Give each WebMCP form a clear tool name, a description and parameter descriptions.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Use a snake_case toolname that names the action.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 2,
+                "action": "Add toolparamdescription and a label to each field.",
+                "code_example": "<form toolname=\"search_products\" tooldescription=\"Search products by keyword and category\">\n  <label for=\"q\">Query</label>\n  <input id=\"q\" name=\"q\" toolparamdescription=\"Search keywords\">\n</form>",
+                "language": "html"
+              }
+            ],
+            "skill": {
+              "name": "agent-protocols",
+              "anchor": "ia.webmcp-form-quality"
+            }
+          },
+          "verify": {
+            "command": null,
+            "expect": null,
+            "rescan": "isagentready results example.com --checkpoint ia.webmcp-form-quality"
+          },
+          "failure": null,
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [],
+            "retired": null,
+            "replaced_by": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "hygiene",
+      "label": "Web security hygiene",
+      "note": "Browser security, not used by agents. It does not change the score.",
+      "adoption_percentage": null,
+      "affects_headline": false,
+      "checkpoints": [
+        {
+          "checkpoint_id": "ia.https",
+          "legacy_ids": [
+            "5.1"
+          ],
+          "name": "HTTPS",
+          "role": "hygiene",
+          "status": "pass",
+          "share": 1,
+          "score": null,
+          "max_score": null,
+          "applicable": false,
+          "reason_code": null,
+          "details": "Site is served over HTTPS with a valid SSL certificate.",
+          "recommendation": null,
+          "stage": "read",
+          "strength": "MUST",
+          "fix": {
+            "summary": "Serve the site over HTTPS with a valid certificate and redirect HTTP to HTTPS.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Install a valid TLS certificate, for example from Let's Encrypt.",
+                "code_example": null,
+                "language": null
+              },
+              {
+                "order": 2,
+                "action": "Redirect all HTTP requests to HTTPS with a 301.",
+                "code_example": "server {\n  listen 80;\n  return 301 https://$host$request_uri;\n}",
+                "language": "nginx"
+              }
+            ],
+            "skill": {
+              "name": "security-trust",
+              "anchor": "ia.https"
+            }
+          },
+          "verify": {
+            "command": "curl -sI https://example.com/",
+            "expect": "A response without a TLS error",
+            "rescan": "isagentready results example.com --checkpoint ia.https"
+          },
+          "failure": null,
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [],
+            "retired": null,
+            "replaced_by": null
+          }
+        },
+        {
+          "checkpoint_id": "ia.hsts",
+          "legacy_ids": [
+            "5.3"
+          ],
+          "name": "HSTS header",
+          "role": "hygiene",
+          "status": "fail",
+          "share": 0,
+          "score": null,
+          "max_score": null,
+          "applicable": false,
+          "reason_code": "hsts_missing",
+          "details": "Strict-Transport-Security header is not set. Note: sites on the HSTS preload list may not send this header but are still protected via browser preloading.",
+          "recommendation": "Add the Strict-Transport-Security header with max-age=31536000 (1 year) and includeSubDomains. If your site is on the HSTS preload list (hstspreload.org), the header is still recommended for first-visit protection.",
+          "stage": "read",
+          "strength": "MUST",
+          "fix": {
+            "summary": "Send Strict-Transport-Security with a max-age of at least one year.",
+            "steps": [
+              {
+                "order": 1,
+                "action": "Add the Strict-Transport-Security header to all HTTPS responses.",
+                "code_example": "add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;",
+                "language": "nginx"
+              }
+            ],
+            "skill": {
+              "name": "security-trust",
+              "anchor": "ia.hsts"
+            }
+          },
+          "verify": {
+            "command": "curl -sI https://example.com/",
+            "expect": "A Strict-Transport-Security header with max-age=31536000 or higher",
+            "rescan": "isagentready results example.com --checkpoint ia.hsts"
+          },
+          "failure": {
+            "reason_code": "hsts_missing",
+            "message": "No HSTS header was found.",
+            "observed": {},
+            "expected": null
+          },
+          "lifecycle": {
+            "introduced": "2026-08-24",
+            "revised": [],
+            "retired": null,
+            "replaced_by": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "usage_preferences",
+      "label": "AI usage preferences",
+      "note": "The preferences that the site declares for AI use. They do not change the score.",
+      "adoption_percentage": null,
+      "affects_headline": false,
+      "checkpoints": [
+        {
+          "checkpoint_id": "ia.training-crawler-blocking",
+          "legacy_ids": [
+            "te.2"
+          ],
+          "name": "Training crawler blocking",
+          "role": "usage_preference",
+          "status": "skip",
+          "share": null,
+          "score": null,
+          "max_score": null,
+          "applicable": false,
+          "reason_code": null,
+          "details": "No robots.txt found. Training crawlers can freely access your content.",
+          "recommendation": null,
+          "stage": "find",
+          "strength": null,
+          "fix": {
+            "summary": "",
+            "steps": [],
+            "skill": {
+              "name": "",
+              "anchor": "ia.training-crawler-blocking"
+            }
+          },
+          "verify": {
+            "command": null,
+            "expect": null,
+            "rescan": ""
+          },
+          "failure": null,
+          "lifecycle": {
+            "introduced": "2027-01",
+            "revised": [],
+            "retired": null,
+            "replaced_by": null
+          }
+        },
+        {
+          "checkpoint_id": "ia.content-usage",
+          "legacy_ids": [
+            "1.10",
+            "te.6"
+          ],
+          "name": "Content-Usage preferences",
+          "role": "usage_preference",
+          "status": "skip",
+          "share": null,
+          "score": null,
+          "max_score": null,
+          "applicable": false,
+          "reason_code": null,
+          "details": "No response-header or robots.txt evidence was available for Content-Usage.",
+          "recommendation": null,
+          "stage": "find",
+          "strength": null,
+          "fix": {
+            "summary": "",
+            "steps": [],
+            "skill": {
+              "name": "",
+              "anchor": "ia.content-usage"
+            }
+          },
+          "verify": {
+            "command": null,
+            "expect": null,
+            "rescan": ""
+          },
+          "failure": null,
+          "lifecycle": {
+            "introduced": "2027-01",
+            "revised": [],
+            "retired": null,
+            "replaced_by": null
+          }
+        }
+      ]
+    }
+  ],
+  "issues": [
+    {
+      "checkpoint_id": "ia.semantic-structure",
+      "legacy_ids": [
+        "3.3",
+        "3.4"
+      ],
+      "category": "readable_content",
+      "name": "Semantic structure and landmarks",
+      "status": "fail",
+      "priority": "high",
+      "potential_gain": 15,
+      "score_impact": {
+        "score_before": 52,
+        "score_after": 61,
+        "score_delta": 9,
+        "exact_score_delta": 9
+      },
+      "recommendation": "Use a meaningful <main> region with a clear heading structure. Add other semantic regions only when they describe actual page content. See https://developer.mozilla.org/en-US/docs/Glossary/Semantics#semantics_in_html for semantic HTML documentation.",
+      "evidence": "No meaningful semantic regions found. Empty landmark tags do not describe usable content.",
+      "stage": "read",
+      "strength": "MUST",
+      "fix": {
+        "summary": "Use main, nav, header, footer and article for the page structure.",
+        "steps": [
+          {
+            "order": 1,
+            "action": "Replace layout div elements with semantic elements.",
+            "code_example": "<header>...</header>\n<nav>...</nav>\n<main>\n  <article>...</article>\n</main>\n<footer>...</footer>",
+            "language": "html"
+          },
+          {
+            "order": 2,
+            "action": "Use one main element per page.",
+            "code_example": null,
+            "language": null
+          }
+        ],
+        "skill": {
+          "name": "content-semantics",
+          "anchor": "ia.semantic-html"
+        }
+      },
+      "verify": {
+        "command": null,
+        "expect": null,
+        "rescan": "isagentready results example.com --checkpoint ia.semantic-html"
+      }
+    },
+    {
+      "checkpoint_id": "ia.server-rendered-content",
+      "legacy_ids": [
+        "3.1"
+      ],
+      "category": "readable_content",
+      "name": "Server-side rendered content",
+      "status": "partial",
+      "priority": "high",
+      "potential_gain": 15,
+      "score_impact": {
+        "score_before": 52,
+        "score_after": 61,
+        "score_delta": 9,
+        "exact_score_delta": 9
+      },
+      "recommendation": "Render meaningful content in the initial HTML with server-side rendering (SSR) or static site generation (SSG). This supports fetch-only crawlers and non-rendered retrieval while giving browser agents a reliable DOM and accessibility tree. See https://web.dev/articles/ai-agent-site-ux for current agent-friendly guidance.",
+      "evidence": "Only 156 characters of visible text found. Content may rely on JavaScript.",
+      "stage": "read",
+      "strength": "MUST",
+      "fix": {
+        "summary": "Render the main content in the HTML response, without JavaScript.",
+        "steps": [
+          {
+            "order": 1,
+            "action": "Fetch the page without JavaScript and compare the text with the rendered page.",
+            "code_example": null,
+            "language": null
+          },
+          {
+            "order": 2,
+            "action": "Enable server-side rendering or static generation for the main content.",
+            "code_example": null,
+            "language": null
+          },
+          {
+            "order": 3,
+            "action": "Keep headings, body text and links in the initial HTML.",
+            "code_example": null,
+            "language": null
+          }
+        ],
+        "skill": {
+          "name": "content-semantics",
+          "anchor": "ia.server-rendered-content"
+        }
+      },
+      "verify": {
+        "command": "curl -sf https://example.com/",
+        "expect": "The HTML response contains the main headings and body text",
+        "rescan": "isagentready results example.com --checkpoint ia.server-rendered-content"
+      }
+    }
+  ],
+  "profiles": {
+    "ai_search_visibility": {
+      "score": 48,
+      "grade": "D",
+      "state": "scored"
+    },
+    "browser_agent_usability": {
+      "score": 56,
+      "grade": "D",
+      "state": "scored"
+    },
+    "api_tool_readiness": {
+      "score": null,
+      "grade": null,
+      "state": "not_applicable"
+    }
+  },
+  "access_blockers": [],
+  "stage_summary": {
+    "find": {
+      "pass": 4,
+      "partial": 0,
+      "fail": 4,
+      "skip": 2
+    },
+    "read": {
+      "pass": 4,
+      "partial": 1,
+      "fail": 10,
+      "skip": 9
+    },
+    "act": {
+      "pass": 0,
+      "partial": 0,
+      "fail": 7,
+      "skip": 25
+    }
+  },
+  "spec_alignment": {
+    "agentready_spec": "2.0",
+    "url": "https://www.agentready.org/",
+    "license": "MIT",
+    "methodology_version": "2026-10-30",
+    "methodology_url": "/api/v2/methodology/2026-10-30",
+    "scoring_url": "/api/v2/methodology/2026-10-30/scoring",
+    "checkpoints_url": "/api/v2/checkpoints?version=2026-10-30",
+    "changelog_url": "/api/v2/methodology/changelog"
+  },
+  "scanned_at": "2026-12-21T09:33:18.732000Z",
+  "report_url": "/en/scan/example.com",
+  "snapshot_url": "/en/scan/example.com/snapshots/fd7e662c-f565-4eaa-81b1-fd0897c90100"
+}

@@ -2,8 +2,20 @@
 
 ## Unreleased
 
+### Features
+
+* show the four headline categories, their weights and the largest gains in `scan` and `results` for a scan under methodology `2027-01`.
+* show why the scanner could not read a site, and the action that solves it.
+* add `getScanReport` to the SDK for report contract 4.0.
+
 ### Bug Fixes
 
+* accept a methodology version without a day, such as `2027-01`, in `--version`.
+* show the category weights and grade bands in `methodology --scoring`.
+* find a checkpoint by its stable id in `verify` and `results --checkpoint`. The server sends this id in `checkpoint_id`.
+* follow a retired checkpoint id to the checkpoint that replaced it.
+* put the checkpoints that change the score first in `results --failing`.
+* match the types `ScoringDocument`, `CheckpointList` and `ScanResult.stage_summary` with the server answers.
 * end the fix loop in `CONTEXT.md` with `verify --rescan`, because a plain `verify` can read a cached scan from before the fix.
 * remove the stale version line from the `CONTEXT.md` front matter.
 

@@ -41,6 +41,8 @@ it("reads checkpoint, catalog, scoring, rankings and a cached report through the
     letter_grade: "B",
     categories: [],
   };
+  const headline = (await import("./fixtures/report-2027-01.json", { with: { type: "json" } }))
+    .default;
   const responses = [
     definition,
     { checkpoints: [definition] },
@@ -48,6 +50,8 @@ it("reads checkpoint, catalog, scoring, rankings and a cached report through the
     { version: "2026-10-30", grade_bands: [] },
     { entries: [report], total: 1, page: 1, per_page: 25, total_pages: 1 },
     report,
+    headline,
+    { id: "scan-1", domain: "example.com" },
   ];
   const transport = vi.fn(async (): Promise<Response> => json(responses.shift()));
   const client = createClient({ fetch: transport });
@@ -71,6 +75,11 @@ it("reads checkpoint, catalog, scoring, rankings and a cached report through the
     ok: true,
     data: report,
   });
+  expect(await client.getScanReport("example.com")).toEqual({ ok: true, data: headline });
+  expect(await client.getScanReport("example.com")).toMatchObject({
+    ok: false,
+    error: { kind: "invalid_response" },
+  });
   expect(transport.mock.calls.map((call) => String(call[0]))).toEqual([
     "https://isagentready.com/api/v2/checkpoints/ia.a2a-agent-card",
     "https://isagentready.com/api/v2/checkpoints?stage=act",
@@ -78,6 +87,8 @@ it("reads checkpoint, catalog, scoring, rankings and a cached report through the
     "https://isagentready.com/api/v2/methodology/2026-10-30/scoring",
     "https://isagentready.com/api/v1/rankings?page=1",
     "https://isagentready.com/api/v1/scan/example.com?include=contract",
+    "https://isagentready.com/api/v2/scans/example.com/report",
+    "https://isagentready.com/api/v2/scans/example.com/report",
   ]);
 });
 

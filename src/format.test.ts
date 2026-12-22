@@ -517,8 +517,15 @@ describe("formatScanResult under methodology 2027-01", () => {
     const result = strip(formatScanResult(scan2027, false, incomplete));
     expect(result).toContain("This scan has no score: a check could not finish.");
     expect(result).toContain("Access and discovery score unavailable: a check could not finish");
+    expect(result).toContain("The server gives this result again until 1 hour after the scan.");
     expect(result).toContain("Findings");
     expect(result).not.toContain("Top recommendations");
+
+    const blocker = { message: { text: "The homepage answered with a bot challenge." } };
+    const both = { ...incomplete, access_gate: { ...report.access_gate, blocker } };
+    const text = strip(formatScanResult(scan2027, false, both));
+    expect(text).toContain("The homepage answered with a bot challenge.");
+    expect(text).toContain("This scan has no score: a check could not finish.");
   });
 
   it("orders the recommendations by the gain that it shows", () => {

@@ -313,7 +313,7 @@ export interface ReportPanel {
   checkpoints: ReportCheckpoint[];
 }
 
-/** A finding that lowers the score. The server sends the largest gain first. */
+/** A finding that lowers the score. `score_impact.exact_score_delta` holds its gain. */
 export interface ReportIssue {
   checkpoint_id: string;
   legacy_ids: string[];
@@ -548,6 +548,12 @@ const shape = (fields: Record<string, Check>): Check => (value) =>
   isRecord(value) && Object.entries(fields).every(([key, check]) => check(value[key]));
 
 const isAmount: Check = (value) => typeof value === "number" && Number.isFinite(value);
+const isPercentage: Check = (value) => typeof value === "number" && value >= 0 && value <= 100;
+const CATEGORY_STATES: readonly unknown[] = ["scored", "not_applicable", "unavailable"];
+/** A scored category always has a percentage. */
+const hasPercentageOfState: Check = (value) =>
+  isRecord(value) && CATEGORY_STATES.includes(value.state) && (value.state !== "scored" || isPercentage(value.percentage));
+const allOf = (...checks: Check[]): Check => (value) => checks.every((check) => check(value));
 const isReportCheckpoint = shape({
   checkpoint_id: isText,
   legacy_ids: listOf(isText),
@@ -574,14 +580,15 @@ const isReportShape = shape({
     remedy: optional(isGateMessage),
   }),
   categories: listOf(
-    shape({
-      label: isText,
-      state: isText,
-      weight: isAmount,
-      percentage: optional(isAmount),
-      unavailable_reason: optional(isText),
-      checkpoints: listOf(isReportCheckpoint),
-    })
+    allOf(
+      shape({
+        label: isText,
+        weight: isPercentage,
+        unavailable_reason: optional(isText),
+        checkpoints: listOf(isReportCheckpoint),
+      }),
+      hasPercentageOfState
+    )
   ),
   panels: listOf(shape({ label: isText, checkpoints: listOf(isReportCheckpoint) })),
   issues: listOf(

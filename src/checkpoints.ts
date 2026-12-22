@@ -18,6 +18,7 @@ import type {
   CheckpointList,
   CheckpointStatus,
   Failure,
+  Issue,
   MethodologyDocument,
   ReportCheckpoint,
   TrainingExposureCheck,
@@ -101,23 +102,33 @@ export const findCheckpoint = (scan: ScanResult, id: string): Checkpoint | null 
   return exposure ? fromExposureCheck(exposure) : null;
 };
 
-/** Keeps the fail and partial checkpoints. Categories without one are left out. */
+/** Keeps the fail and partial checkpoints and their issues. Categories without one are left out. */
 export const filterFailing = (scan: ScanResult): ScanResult => {
   if (!scan.categories) return scan;
+  const others = scan.categories.flatMap((category) => category.checkpoints ?? []).filter((cp) => !isFailing(cp));
+  const isOther = (issue: Issue): boolean =>
+    others.some((cp) => [issue.id, stableIdOf(issue)].some((id) => id !== null && matchesId(cp, id)));
   const categories = scan.categories
     .map((category) => ({ ...category, checkpoints: (category.checkpoints ?? []).filter(isFailing) }))
     .filter((category) => category.checkpoints.length > 0);
-  return { ...scan, categories };
+  return { ...scan, categories, ...(scan.issues ? { issues: scan.issues.filter((issue) => !isOther(issue)) } : {}) };
 };
 
 const POINT_ROLES: readonly string[] = ["headline", "bonus"];
 
 /**
- * True when a checkpoint of report 4.0 does not apply to the site. A checkpoint without points
- * also has `applicable: false` there, but its status is a measured result.
+ * True when a checkpoint of report 4.0 does not apply to the site. Two others also have
+ * `applicable: false` there: a checkpoint without points, whose status is a measured result,
+ * and a checkpoint that the scan could not measure.
  */
-export const doesNotApply = (cp: Pick<ReportCheckpoint, "applicable" | "role">): boolean =>
-  !cp.applicable && POINT_ROLES.includes(cp.role);
+export const doesNotApply = (cp: Pick<ReportCheckpoint, "applicable" | "role" | "status">): boolean =>
+  !cp.applicable && cp.status !== "not_measured" && POINT_ROLES.includes(cp.role);
+
+/** If a checkpoint of report 4.0 applies to the site. Null when the report does not tell. */
+const applicabilityOf = (cp: ReportCheckpoint): boolean | null => {
+  if (doesNotApply(cp)) return false;
+  return cp.status === "skip" ? null : true;
+};
 
 const reportCheckpoints = (report: ScanReport | null): ReportCheckpoint[] =>
   report === null
@@ -129,25 +140,37 @@ const reportCheckpoints = (report: ScanReport | null): ReportCheckpoint[] =>
 
 /**
  * Adds two facts to the checkpoints of a scan: the stable id in `checkpoint_id`, also when the server
- * sends it only in `id`, and `applicable: false` from report 4.0, which decides what counts in the score.
+ * sends it only in `id` or in the report, and `applicable` from report 4.0, which decides what counts
+ * in the score.
  */
 const withReport = (scan: ScanResult, report: ScanReport | null): ScanResult => {
-  if (!scan.categories) return scan;
-  const excluded = new Set(reportCheckpoints(report).filter(doesNotApply).map((cp) => cp.checkpoint_id));
-  const complete = (cp: Checkpoint): Checkpoint => {
-    const stableId = stableIdOf(cp);
-    return {
-      ...cp,
-      ...(isStableId(cp.id) && cp.checkpoint_id == null ? { checkpoint_id: cp.id } : {}),
-      ...(stableId !== null && excluded.has(stableId) ? { applicable: false } : {}),
-    };
+  const listed = reportCheckpoints(report);
+  const entryOf = (cp: IdSource): ReportCheckpoint | undefined =>
+    listed.find((entry) => entry.checkpoint_id === (stableIdOf(cp) ?? cp.id)) ??
+    listed.find((entry) => entry.legacy_ids.includes(cp.id));
+  const withStableId = <T extends IdSource>(cp: T, entry: ReportCheckpoint | undefined): T => {
+    const stableId = stableIdOf(cp) ?? entry?.checkpoint_id ?? null;
+    return stableId === null || cp.checkpoint_id != null || cp.stable_id !== undefined ? cp : { ...cp, checkpoint_id: stableId };
   };
+  const complete = (cp: Checkpoint): Checkpoint => {
+    const entry = entryOf(cp);
+    const applicable = entry === undefined ? null : applicabilityOf(entry);
+    return { ...withStableId(cp, entry), ...(applicable === null ? {} : { applicable }) };
+  };
+  const exposure = scan.training_exposure;
   return {
     ...scan,
-    categories: scan.categories.map((category) => ({
-      ...category,
-      checkpoints: (category.checkpoints ?? []).map(complete),
-    })),
+    ...(scan.categories
+      ? {
+          categories: scan.categories.map((category) => ({
+            ...category,
+            checkpoints: (category.checkpoints ?? []).map(complete),
+          })),
+        }
+      : {}),
+    ...(exposure?.checks
+      ? { training_exposure: { ...exposure, checks: exposure.checks.map((check) => withStableId(check, entryOf(check))) } }
+      : {}),
   };
 };
 
@@ -273,19 +296,27 @@ const notCompleted = (scan: ScanResult, domain: string): { ok: false; error: Com
   return fail(`Scan for ${domain} is ${scan.status}. Run: isagentready scan ${domain}`, EXIT.ERROR);
 };
 
-/** The server has no report 4.0 for the scan. */
+/** The server has no report 4.0 for the latest scan. */
 const NO_REPORT_STATUSES = [404, 409];
 
-/** Gets report 4.0 for a scan whose categories have no weight (methodology 2027-01). Null for another scan. */
+/**
+ * Gets report 4.0 for a scan whose categories have no weight (methodology 2027-01). Null for a scan
+ * under an older methodology. Only this report tells if a checkpoint applies to the site, so a missing
+ * report is an error.
+ */
 const fetchReport = async (scan: ScanResult): Promise<ScanReport | null> => {
-  if (scan.status !== "completed" || (scan.categories ?? []).some((category) => category.weight > 0)) return null;
-  try {
-    const report = await getScanReport(scan.domain);
-    return report.id === scan.id ? report : null;
-  } catch (err) {
+  const categories = scan.categories ?? [];
+  if (scan.status !== "completed" || categories.length === 0 || categories.some((category) => category.weight > 0)) return null;
+  const report = await getScanReport(scan.domain).catch((err: unknown) => {
     if (err instanceof ApiError && NO_REPORT_STATUSES.includes(err.status)) return null;
     throw err;
-  }
+  });
+  if (report?.id === scan.id) return report;
+  throw new Error(
+    report === null
+      ? `The server has no report for the latest scan of ${scan.domain}, so it is not known which checkpoints apply. Run the command again later.`
+      : `A new scan of ${scan.domain} completed during this command. Run the command again.`
+  );
 };
 
 interface FetchedScan {

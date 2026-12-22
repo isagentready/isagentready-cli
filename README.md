@@ -109,11 +109,11 @@ isagentready results example.com --failing                       # Only fail and
 isagentready results example.com --checkpoint ia.a2a-agent-card  # One checkpoint (stable or legacy id)
 ```
 
-For a scan under methodology `2027-01`, the text output shows the four headline categories with their weights, and the findings with the largest gain first. `--verbose` puts the checkpoints that do not change the score in their own groups. A scan under an older methodology keeps its five categories and weights.
+For a scan under methodology `2027-01`, the text output shows the four headline categories, the weight of each scored category, and the findings with the largest gain first. `--verbose` puts the checkpoints that do not change the score in their own groups. A scan under an older methodology keeps its five categories and weights.
 
 The JSON output is the response of `GET /api/v1/scan/{domain}`. Its five `categories` hold the evidence. Their `weight` is 0 for a scan under methodology `2027-01`. Its `issues` list the findings of all evidence, also the ones that do not change the score. For the headline categories and the gain of each finding, call `getScanReport` of the SDK or read `GET /api/v2/scans/{domain}/report`.
 
-For such a scan, `--failing`, `--checkpoint` and `verify` also read that report. It decides if a checkpoint applies to the site, so they need one more request.
+For such a scan, `--failing`, `--checkpoint` and `verify` also read that report. It decides if a checkpoint applies to the site, so they need one more request. Without this report they exit 1.
 
 `--checkpoint` and `verify` accept each id of a checkpoint. When a methodology replaced a checkpoint, they show the checkpoint that replaced it.
 

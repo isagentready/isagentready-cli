@@ -188,9 +188,11 @@ const reportLines = (report: ScanReport, verbose: boolean): string[] => {
     if (remedy) lines.push(`    ${remedy.message.text}`);
     lines.push("");
   }
-  if (report.outcome.status !== "scored" && !blocker) {
+  // The blocker explains a site that is not measurable. A scan can also be incomplete behind a blocker.
+  if (report.outcome.status === "incomplete" || (report.outcome.status !== "scored" && !blocker)) {
     lines.push(`  ${yellow("!")} This scan has no score${reasonText(report.outcome.reason)}.`);
-    lines.push(`    ${dim(`Start a new scan: isagentready scan ${report.domain}`)}`, "");
+    lines.push(`    ${dim(`Start a new scan: isagentready scan ${report.domain}`)}`);
+    lines.push(`    ${dim("The server gives this result again until 1 hour after the scan.")}`, "");
   }
   const checkpointLines = (checkpoints: ReportCheckpoint[]): string[] =>
     verbose && checkpoints.length > 0

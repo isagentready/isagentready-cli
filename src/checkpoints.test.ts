@@ -419,13 +419,58 @@ describe("a scan under methodology 2027-01", () => {
     expect(await runVerify("ia.hsts", "example.com")).toMatchObject({ ok: true, exitCode: EXIT.CHECK_FAILED });
   });
 
-  it("does not guess when the report request fails, and uses the scan when no report exists", async () => {
-    const scan = (): Response => jsonResponse(withCheckpoints(openapi));
-    serve({ [SCAN]: scan, [REPORT]: () => jsonResponse({ detail: "busy" }, 503) });
-    expect(await runVerify("ia.openapi", "example.com")).toMatchObject({ ok: false, error: { exitCode: EXIT.ERROR } });
+  it.each([
+    ["the report request fails", (): Response => jsonResponse({ detail: "busy" }, 503)],
+    ["the server has no report", (): Response => jsonResponse({ detail: "not found" }, 404)],
+    ["the server has only an older report", (): Response => jsonResponse({ detail: "report_contract_v3" }, 409)],
+    ["the report is of a newer scan", (): Response => jsonResponse({ ...report2027, id: "another-scan" })],
+  ])("gives an error and not a guess when %s", async (_name, report) => {
+    serve({ [SCAN]: () => jsonResponse(withCheckpoints(openapi)), [REPORT]: report });
 
-    serve({ [SCAN]: scan, [REPORT]: () => jsonResponse({ detail: "report_contract_v3" }, 409) });
-    expect(await runVerify("ia.openapi", "example.com")).toMatchObject({ ok: true, exitCode: EXIT.CHECK_FAILED });
+    const failed = { ok: false, error: { exitCode: EXIT.ERROR } };
+    expect(await runVerify("ia.openapi", "example.com")).toMatchObject(failed);
+    expect(await runResultsFailing("example.com")).toMatchObject(failed);
+    expect(await runResultsCheckpoint("example.com", "ia.openapi")).toMatchObject(failed);
+  });
+
+  it("removes the findings that do not apply from the issues of --failing", async () => {
+    const hsts = { ...openapi, id: "5.3", checkpoint_id: "ia.hsts", name: "HSTS" };
+    const issues = [openapi, hsts].map(({ id, name, status }) => ({ id, name, status }));
+    serve({
+      [SCAN]: () => jsonResponse({ ...withCheckpoints(openapi, hsts), issues }),
+      [REPORT]: () => jsonResponse(report2027),
+    });
+
+    const result = await runResultsFailing("example.com");
+
+    expect(result.ok && result.data.issues?.map((issue) => issue.id)).toEqual(["5.3"]);
+  });
+
+  it("keeps the measured fail of a checkpoint without points that the scan marks as not applicable", async () => {
+    const webmcp = { ...openapi, id: "4.1", checkpoint_id: "ia.webmcp-declarative", applicable: false };
+    serve({ [SCAN]: () => jsonResponse(withCheckpoints(webmcp)), [REPORT]: () => jsonResponse(report2027) });
+
+    expect(await runVerify("4.1", "example.com")).toMatchObject({
+      ok: true,
+      data: { status: "fail", outcome: "fail" },
+      exitCode: EXIT.CHECK_FAILED,
+    });
+  });
+
+  it("reports a checkpoint that the scan could not measure as skipped", async () => {
+    const [access, ...others] = report2027.categories;
+    const checkpoints = access!.checkpoints.map((cp) => ({ ...cp, status: "not_measured", applicable: false }));
+    const directives = { ...openapi, id: "1.2", checkpoint_id: "ia.ai-crawler-directives", status: "skip", applicable: false };
+    serve({
+      [SCAN]: () => jsonResponse(withCheckpoints(directives)),
+      [REPORT]: () => jsonResponse({ ...report2027, categories: [{ ...access, checkpoints }, ...others] }),
+    });
+
+    expect(await runVerify("1.2", "example.com")).toMatchObject({
+      ok: true,
+      data: { outcome: "skipped" },
+      exitCode: EXIT.SUCCESS,
+    });
   });
 
   it.each(["1.10", "te.6", "ia.content-usage"])("finds %s under its other id with the report", async (id) => {
@@ -437,7 +482,7 @@ describe("a scan under methodology 2027-01", () => {
 
     expect(await runResultsCheckpoint("example.com", id)).toMatchObject({
       ok: true,
-      data: { checkpoint: { id: "te.6", exposure_status: "not_found" } },
+      data: { checkpoint: { id: "te.6", checkpoint_id: "ia.content-usage", exposure_status: "not_found" } },
     });
   });
 

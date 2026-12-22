@@ -484,6 +484,9 @@ describe("getScanReport", () => {
     ["a checkpoint without ids", { categories: [{ ...report.categories[0], checkpoints: [{ name: "x" }] }] }],
     ["a blocker without a text", { access_gate: { ...report.access_gate, blocker: { message: null } } }],
     ["an outcome without a status", { outcome: {} }],
+    ["a scored category without a percentage", { categories: [{ ...report.categories[0], percentage: null }] }],
+    ["a percentage above 100", { categories: [{ ...report.categories[0], percentage: 200 }] }],
+    ["an unknown category state", { categories: [{ ...report.categories[0], state: "other" }] }],
   ])("rejects %s", async (_name, part) => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ ...report, ...part }));
 

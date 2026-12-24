@@ -707,6 +707,20 @@ describe("runVerify", () => {
     expect(requestedUrls()[1]).toContain("include=contract");
   });
 
+  it("exits with scan failed when the scan of --rescan fails", async () => {
+    const scan = { id: "scan-1", domain: "example.com" };
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ ...scan, status: "pending" }, 202))
+      .mockResolvedValueOnce(jsonResponse({ ...scan, status: "failed" }));
+
+    const result = await runVerify("4.3", "example.com", { rescan: true });
+
+    expect(result).toEqual({
+      ok: false,
+      error: { message: "Scan failed for example.com", exitCode: EXIT.SCAN_FAILED },
+    });
+  });
+
   it("exits with not found for an id that is not in the scan", async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse(scanContract)).mockResolvedValueOnce(jsonResponse({ detail: "not found" }, 404));
 

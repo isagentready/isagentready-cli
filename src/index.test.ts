@@ -96,3 +96,22 @@ describe("rankings", () => {
     expect(new Set(pageSizes)).toEqual(new Set([pageSize]));
   });
 });
+
+describe("scan", () => {
+  it.each([
+    { status: "completed", exitCode: 0 },
+    { status: "failed", exitCode: 3 },
+  ])("exits with $exitCode when the scan ends as $status", async ({ status, exitCode }) => {
+    const scan = { id: "scan-1", domain: "example.com" };
+    const api = await serve((request, response) => {
+      const started = request.method === "POST";
+      response.writeHead(started ? 202 : 200).end(JSON.stringify({ ...scan, status: started ? "pending" : status }));
+    });
+
+    const result = await runCli(api, "scan", "example.com", "--json");
+
+    expect(result.exitCode).toBe(exitCode);
+    if (exitCode === 0) expect(JSON.parse(result.stdout)).toMatchObject({ status });
+    else expect(JSON.parse(result.stderr)).toEqual({ error: true, message: "Scan failed for example.com", exit_code: exitCode });
+  });
+});

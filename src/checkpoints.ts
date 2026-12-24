@@ -1,5 +1,6 @@
 import {
   ApiError,
+  ScanFailedError,
   getCheckpoint,
   getMethodology,
   getMethodologyChangelog,
@@ -206,6 +207,7 @@ const isNotFound = (err: unknown): boolean => err instanceof ApiError && err.sta
 
 const toFailure = (err: unknown): { ok: false; error: CommandError } => {
   if (err instanceof ValidationError) return fail(err.message, EXIT.VALIDATION);
+  if (err instanceof ScanFailedError) return fail(err.message, EXIT.SCAN_FAILED);
   if (isNotFound(err)) return fail((err as ApiError).message, EXIT.NOT_FOUND);
   return fail(err instanceof Error ? err.message : String(err), EXIT.ERROR);
 };

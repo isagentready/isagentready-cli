@@ -2,7 +2,7 @@
 
 import { createRequire } from "node:module";
 import { Command } from "commander";
-import { getScanResults, startScan, pollUntilComplete, getRankings, ApiError } from "./api.js";
+import { getScanResults, startScan, pollUntilComplete, getRankings, ApiError, ScanFailedError } from "./api.js";
 import type { ScanResult } from "./api.js";
 import {
   formatScanResult,
@@ -121,12 +121,6 @@ program
           },
           { firstWaitSeconds: initial.retry_after }
         );
-
-        if (result.status === "failed") {
-          s?.stop();
-          handleError(new Error(`Scan failed for ${domain}`), EXIT_SCAN_FAILED);
-          return;
-        }
 
         s?.stop("Scan complete");
         await outputResult(result, options);
@@ -461,9 +455,14 @@ const printResult = <T>(
 // Track current command's output options for error formatting
 let activeOutputOptions: OutputOptions = {};
 
+/** The exit code of an error that has its own code. Null for each other error. */
+const ownExitCode = (err: unknown): number | null => {
+  if (err instanceof ValidationError) return EXIT_VALIDATION;
+  return err instanceof ScanFailedError ? EXIT_SCAN_FAILED : null;
+};
+
 const handleError = (err: unknown, exitCode: number = EXIT_ERROR): void => {
-  const isValidation = err instanceof ValidationError;
-  const code = isValidation ? EXIT_VALIDATION : exitCode;
+  const code = ownExitCode(err) ?? exitCode;
   const message = err instanceof Error ? err.message : String(err);
   const retryAfter = err instanceof ApiError ? err.retryAfter : null;
   printError(message, code, retryAfter);

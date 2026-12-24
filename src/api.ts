@@ -522,7 +522,10 @@ export class ClientConfigError extends Error {}
 /** A successful HTTP response with an unexpected body shape. */
 export class ApiResponseError extends Error {}
 
-/** Fetch could not reach the configured API. */
+/** The server ended the scan with the status `failed`. */
+export class ScanFailedError extends Error {}
+
+/** Fetch could not reach the configured API, or the connection broke before the end of the body. */
 export class ApiTransportError extends Error {}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -790,7 +793,7 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
           if (controller.signal.aborted) throw new Error(timeoutMessage);
           if (!isScanResult(result)) throw new ApiResponseError("Unexpected scan response");
           if (result.status === "completed") return result;
-          if (result.status === "failed") throw new Error(`Scan failed for ${domain}`);
+          if (result.status === "failed") throw new ScanFailedError(`Scan failed for ${domain}`);
           if (result.status === "canceled") throw new Error(`Scan canceled for ${domain}`);
 
           onProgress?.(result.status);

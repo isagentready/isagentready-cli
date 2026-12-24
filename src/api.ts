@@ -747,6 +747,7 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
 
   /** Poll wait when the server sends no hint. Each poll uses API quota. */
   const DEFAULT_POLL_SECONDS = 5;
+  const MIN_POLL_SECONDS = 1;
   const MAX_POLL_SECONDS = 60;
   const POLL_DEADLINE_MS = 5 * 60 * 1000;
 
@@ -764,7 +765,7 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
     });
 
   const pollWaitMs = (seconds: number | undefined): number =>
-    Math.min(Math.max(seconds ?? DEFAULT_POLL_SECONDS, 1), MAX_POLL_SECONDS) * 1000;
+    Math.min(Math.max(seconds ?? DEFAULT_POLL_SECONDS, MIN_POLL_SECONDS), MAX_POLL_SECONDS) * 1000;
 
   /**
    * Polls the scan result until it completes. Waits the Retry-After seconds that
@@ -800,7 +801,7 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
           waitMs = pollWaitMs(result.retry_after);
         } catch (err) {
           const limited = err instanceof ApiError && err.status === HTTP_TOO_MANY_REQUESTS;
-          const retryMs = limited && err.retryAfter !== null ? err.retryAfter * 1000 : null;
+          const retryMs = limited && err.retryAfter !== null ? Math.max(err.retryAfter, MIN_POLL_SECONDS) * 1000 : null;
           if (retryMs === null || Date.now() + retryMs >= deadline) throw err;
           waitMs = retryMs;
         }

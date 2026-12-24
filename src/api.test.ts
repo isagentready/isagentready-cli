@@ -219,7 +219,7 @@ describe("getRankings", () => {
 
 const noSleep = vi.fn(async (_ms: number): Promise<void> => {});
 
-const rateLimited = (retryAfter: number): Response =>
+const rateLimited = (retryAfter: number | string): Response =>
   new Response(JSON.stringify({ error: "Too many requests", retry_after: retryAfter }), {
     status: 429,
     headers: { "content-type": "application/json", "retry-after": String(retryAfter) },
@@ -270,6 +270,17 @@ describe("pollUntilComplete", () => {
 
     expect(result.status).toBe("completed");
     expect(noSleep).toHaveBeenCalledWith(30000);
+  });
+
+  it.each([
+    ["zero seconds", 0],
+    ["a date in the past", "Thu, 01 Jan 1970 00:00:00 GMT"],
+  ])("waits one second after a rate limit with a wait of %s", async (_name, retryAfter) => {
+    mockFetch.mockResolvedValueOnce(rateLimited(retryAfter)).mockResolvedValueOnce(jsonResponse(completedScan));
+
+    await pollUntilComplete("example.com", undefined, { sleep: noSleep });
+
+    expect(noSleep.mock.calls).toEqual([[1000]]);
   });
 
   it("stops with the wait time when the rate limit outlasts the poll deadline", async () => {

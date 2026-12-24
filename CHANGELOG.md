@@ -40,7 +40,7 @@ These changes apply to the types of `isagentready/sdk`. The old types did not ma
 * refuse a URL with another scheme, such as `ftp://example.com`. The CLI sent `https://ftp//example.com`.
 * remove `www.` from a domain in capitals or after a space.
 * wait at least one second after a rate limit in `scan`. With `Retry-After: 0`, the command polled without a wait.
-* leave out the list elements that do not have the path of `--fields`. The output had `null` for each one.
+* leave out a list of texts when `--fields` asks for a field inside it, such as `ar_practice_ids.name`. The output had `null` for each text.
 * give the error kind `network` in the SDK when the connection breaks inside the body. The kind was `operation`.
 * show no legacy id in `checkpoints` and `explain` for a checkpoint that has none.
 

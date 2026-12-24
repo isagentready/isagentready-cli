@@ -9,6 +9,7 @@ tools:
   - methodology
   - verify
   - rankings
+  - monitor
   - schema
 ---
 
@@ -39,7 +40,7 @@ Use these steps to improve a site:
 
 Each checkpoint has a stable id (`ia.<slug>`) and a legacy id (`4.3`). All commands accept both. In scan results, `id` is the legacy id and `checkpoint_id` is the stable id. A checkpoint that started in methodology `2027-01` has no legacy id: its `id` is the stable id. `--failing` and `--checkpoint` always give the stable id in `checkpoint_id`; the plain `results` output can have only `id` there. When a methodology replaced a checkpoint, `verify` and `results --checkpoint` return the checkpoint that replaced it. Read `checkpoint_id` in the answer.
 
-The contract fields for each checkpoint are `stage` (find, read, act), `strength` (MUST, SHOULD, MAY or null), `evidence_type`, `ar_practice_ids`, `ar_mapping`, `failure`, `fix`, `verify`, `aggregate` and `methodology_version`. These fields are optional. An older server does not send them.
+The contract fields for each checkpoint are `stage` (find, read, act), `strength` (MUST, SHOULD, MAY or null), `evidence_type`, `ar_practice_ids`, `ar_mapping`, `failure`, `fix`, `verify`, `aggregate` and `methodology_version`. These fields are optional. An older server does not send them. In a scan result, `profile_applicability` lists the purpose profiles that use the checkpoint, for example `api_tool_readiness`.
 
 ### Verify commands
 
@@ -86,12 +87,27 @@ Stream all ranked websites as NDJSON (one JSON object per line):
 isagentready rankings --page-all --fields domain,overall_score,letter_grade
 ```
 
+### Use `monitor` for a site with a monitor
+`monitor` reads and changes the monitor of a site that the user owns. It needs `ISAGENTREADY_SITE_ID` and `ISAGENTREADY_TOKEN`.
+
+```bash
+isagentready monitor status --json --fields state,violations   # Exit 5 for failed, 3 for scan_failed
+isagentready monitor history --json --fields runs.id,runs.conclusion
+```
+
+- Read `state`: `passed`, `pending`, `failed` or `scan_failed`. `pending` exits 0 and is not a pass.
+- Never put the token in an argument, a log or a file under version control. Use the variable or `--token-stdin`.
+- A command that changes something needs `--yes`. Add it only when the user asked for this change. `delete`, `rotate-secret` and `remove-channel` cannot be undone.
+- `set-policy` replaces the active policy and all of its exceptions. Run `monitor policy` first, and send each exception that must stay.
+- `create`, `rotate-secret` and `add-channel webhook` write a secret to a new file. The output gives only the path.
+
 ### Runtime introspection
 Use the `schema` command to discover available commands and parameters:
 
 ```bash
 isagentready schema          # Full CLI schema as JSON
 isagentready schema scan     # Schema for scan command only
+isagentready schema monitor  # Schema for the monitor commands
 ```
 
 The schema also gives the exit codes and the output JSON shape of each command.
@@ -109,10 +125,10 @@ The schema also gives the exit codes and the output JSON shape of each command.
 |------|---------|
 | 0 | Success |
 | 1 | General error (network, API error) |
-| 2 | Validation error (invalid input) |
+| 2 | Validation error (invalid input, or a `monitor` change without `--yes`) |
 | 3 | Scan failed |
-| 4 | Not found (no scan for the domain, or an unknown checkpoint id) |
-| 5 | `verify` only: the checkpoint applies to the site and its status is fail or partial (`outcome` is `fail`) |
+| 4 | Not found (no scan for the domain, an unknown checkpoint id, or a site ID and token that do not match) |
+| 5 | `verify`: the checkpoint applies to the site and its status is fail or partial (`outcome` is `fail`). `monitor status`: a required check is below its minimum (`state` is `failed`) |
 
 ## Invariants
 

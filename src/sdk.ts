@@ -8,6 +8,8 @@ import {
   validateStrength,
   validateCategory,
   validateArPractice,
+  validateManagementToken,
+  validateUuid,
 } from "./validate.js";
 import {
   ApiError,
@@ -34,6 +36,46 @@ import type {
   CheckpointFilters,
   PollOptions,
 } from "./api.js";
+
+import { createMonitoringApi } from "./monitoring-api.js";
+import type {
+  HistoryOptions,
+  MonitoringAccess,
+  MonitoringApi,
+  MonitoringChannelResult,
+  MonitoringClaim,
+  MonitoringEvaluation,
+  MonitoringHistory,
+  MonitoringPolicy,
+  MonitoringSite,
+  MonitoringSiteUpdate,
+  MonitoringStatus,
+  NewMonitoringChannel,
+  NewMonitoringPolicy,
+  NewMonitoringSite,
+} from "./monitoring-api.js";
+
+export type {
+  HistoryOptions,
+  MonitoringChange,
+  MonitoringChannel,
+  MonitoringChannelResult,
+  MonitoringClaim,
+  MonitoringEvaluation,
+  MonitoringHistory,
+  MonitoringPolicy,
+  MonitoringRun,
+  MonitoringSite,
+  MonitoringSiteUpdate,
+  MonitoringState,
+  MonitoringStatus,
+  MonitoringViolation,
+  NewMonitoringChannel,
+  NewMonitoringPolicy,
+  NewMonitoringSite,
+  PolicyException,
+  RequiredCheck,
+} from "./monitoring-api.js";
 
 export type {
   ArAssessment,
@@ -62,6 +104,10 @@ export interface SdkError {
   message: string;
   status: number | null;
   retryAfter: number | null;
+  /** The error code of the server, for example `claim_pending`. Only from the monitoring functions. */
+  code?: string;
+  /** What the server refused in the request. Only from the monitoring functions. */
+  details?: string;
 }
 
 /** Per-client origin and native-fetch-compatible transport. Defaults to the public API. */
@@ -149,6 +195,18 @@ const sdkError = (error: unknown): SdkError => ({
   retryAfter: error instanceof ApiError ? error.retryAfter : null,
 });
 
+const settledMonitoring = async <T>(run: () => Promise<T>): Promise<Result<T>> => {
+  try {
+    return { ok: true, data: await run() };
+  } catch (error) {
+    const { code = null, details = null } = error instanceof ApiError ? error : {};
+    return {
+      ok: false,
+      error: { ...sdkError(error), ...(code === null ? {} : { code }), ...(details === null ? {} : { details }) },
+    };
+  }
+};
+
 /** Creates an isolated SDK client. Public methods return Result and never run verification commands. */
 export const createClient = (options: ClientOptions = {}): Client => {
   const configuration = { ...options, userAgent: "isagentready-sdk" };
@@ -215,3 +273,72 @@ export const createClient = (options: ClientOptions = {}): Client => {
       ),
   };
 };
+
+/** The site ID, its management token and the options of the transport. */
+export type MonitoringClientOptions = ClientOptions & MonitoringAccess;
+
+/** The monitoring operations of one site. The token goes only to the monitoring routes. */
+export interface MonitoringClient {
+  getSite: () => Promise<Result<MonitoringSite>>;
+  getPolicy: () => Promise<Result<MonitoringPolicy>>;
+  /** The latest run. `state` is `failed` when a required check is below its minimum. That is not an SDK error. */
+  getStatus: () => Promise<Result<MonitoringStatus>>;
+  listRuns: (options?: HistoryOptions) => Promise<Result<MonitoringHistory>>;
+  getRunDiff: (runId: string) => Promise<Result<MonitoringEvaluation>>;
+  /** Asks for the check of the proof file. The server does the check later. */
+  verifyOwnership: () => Promise<Result<{ status: string }>>;
+  updateSite: (update: MonitoringSiteUpdate) => Promise<Result<MonitoringSite>>;
+  /** Replaces the active policy and all of its exceptions. */
+  createPolicy: (input: NewMonitoringPolicy) => Promise<Result<MonitoringPolicy>>;
+  createChannel: (input: NewMonitoringChannel) => Promise<Result<MonitoringChannelResult>>;
+  /** The old secret stops immediately. */
+  rotateChannelSecret: (channelId: string) => Promise<Result<MonitoringChannelResult>>;
+  deleteChannel: (channelId: string) => Promise<Result<void>>;
+  /** Permanently deletes the monitor with its runs, policies, channels and imports. */
+  deleteSite: () => Promise<Result<void>>;
+}
+
+/**
+ * Creates a client for the monitor of one site. Read the token from a secret store or the
+ * environment. A bad site ID or token gives an `invalid_input` error before a request.
+ */
+export const createMonitoringClient = ({ siteId, token, ...options }: MonitoringClientOptions): MonitoringClient => {
+  const call = <T>(action: (api: MonitoringApi, access: MonitoringAccess) => Promise<T>): Promise<Result<T>> =>
+    settledMonitoring(() =>
+      action(createMonitoringApi({ ...options, userAgent: "isagentready-sdk" }), {
+        siteId: checked(siteId, (value) => validateUuid(value, "site ID"), "siteId"),
+        token: checked(token, validateManagementToken, "token"),
+      }),
+    );
+  return {
+    getSite: () => call((api, access) => api.getSite(access)),
+    getPolicy: () => call((api, access) => api.getPolicy(access)),
+    getStatus: () => call((api, access) => api.getStatus(access)),
+    listRuns: (query) => call((api, access) => api.listRuns(access, query)),
+    getRunDiff: (runId) => call((api, access) => api.getRunDiff(access, runId)),
+    verifyOwnership: () => call((api, access) => api.verifyOwnership(access)),
+    updateSite: (update) => call((api, access) => api.updateSite(access, update)),
+    createPolicy: (input) => call((api, access) => api.createPolicy(access, input)),
+    createChannel: (input) => call((api, access) => api.createChannel(access, input)),
+    rotateChannelSecret: (channelId) => call((api, access) => api.rotateChannelSecret(access, channelId)),
+    deleteChannel: (channelId) => call((api, access) => api.deleteChannel(access, channelId)),
+    deleteSite: () => call((api, access) => api.deleteSite(access)),
+  };
+};
+
+/**
+ * Creates a monitor. The result holds `management_token`, which the server sends one time only.
+ * Store it before you do anything else, and do not write it to a log.
+ */
+export const createMonitoringSite = (
+  input: NewMonitoringSite,
+  options: ClientOptions = {},
+): Promise<Result<MonitoringClaim>> =>
+  settledMonitoring(() => createMonitoringApi({ ...options, userAgent: "isagentready-sdk" }).createSite(input));
+
+/** Asks for an e-mail with a link for a new management token. The answer does not tell if the site exists. */
+export const recoverMonitoringSite = (
+  siteId: string,
+  options: ClientOptions = {},
+): Promise<Result<{ status: string }>> =>
+  settledMonitoring(() => createMonitoringApi({ ...options, userAgent: "isagentready-sdk" }).recoverSite(siteId));

@@ -1,0 +1,606 @@
+{
+  "site": {
+    "status": 200,
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "domain": "passed.example.com",
+      "status": "verified",
+      "schedule": "daily",
+      "next_run_at": "1970-01-03T00:00:00.000000Z",
+      "current_policy_version": 1,
+      "locale": "en",
+      "ownership_expires_at": "1970-04-11T00:00:00.000000Z",
+      "channels": []
+    }
+  },
+  "policy": {
+    "status": 200,
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "version": 1,
+      "schema_version": "1",
+      "methodology_version": "2027-01",
+      "profile": "stable_core",
+      "baseline_scan_id": "00000000-0000-4000-8000-000000000003",
+      "required_checks": [
+        {
+          "id": "1.1",
+          "minimum_status": "pass"
+        }
+      ],
+      "exceptions": [],
+      "created_at": "1970-01-01T00:00:01.000000Z"
+    }
+  },
+  "status_passed": {
+    "status": 200,
+    "body": {
+      "schema_version": "1",
+      "site_id": "00000000-0000-4000-8000-000000000001",
+      "policy": {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "version": 1,
+        "profile": "stable_core"
+      },
+      "baseline": {
+        "scan_id": "00000000-0000-4000-8000-000000000003",
+        "methodology_version": "2027-01",
+        "profile_score": 84
+      },
+      "current": {
+        "scan_id": "00000000-0000-4000-8000-000000000004",
+        "methodology_version": "2027-01",
+        "profile_score": 88
+      },
+      "evaluated_at": "1970-01-01T00:00:03.000000Z",
+      "comparison": "comparable",
+      "conclusion": "success",
+      "severity": "none",
+      "methodology_changed": false,
+      "profile_delta": 4,
+      "changes": [
+        {
+          "checkpoint_id": "1.3",
+          "from": "partial",
+          "to": "pass"
+        }
+      ],
+      "violations": [],
+      "run_id": "00000000-0000-4000-8000-000000000005",
+      "generated_at": "1970-02-20T00:00:00.000000Z",
+      "latest_run_at": "1970-01-01T00:00:03.000000Z",
+      "next_run_at": "1970-01-03T00:00:00.000000Z"
+    }
+  },
+  "status_pending": {
+    "status": 202,
+    "body": {
+      "run_id": "00000000-0000-4000-8000-000000000006",
+      "generated_at": "1970-02-20T00:00:00.000000Z",
+      "latest_run_at": "1970-01-01T00:00:02.000000Z",
+      "next_run_at": "1970-01-03T00:00:00.000000Z"
+    }
+  },
+  "status_failed": {
+    "status": 412,
+    "body": {
+      "schema_version": "1",
+      "site_id": "00000000-0000-4000-8000-000000000007",
+      "policy": {
+        "id": "00000000-0000-4000-8000-000000000008",
+        "version": 1,
+        "profile": "stable_core"
+      },
+      "baseline": {
+        "scan_id": "00000000-0000-4000-8000-000000000009",
+        "methodology_version": "2027-01",
+        "profile_score": 84
+      },
+      "current": {
+        "scan_id": "00000000-0000-4000-8000-000000000010",
+        "methodology_version": "2027-01",
+        "profile_score": 71
+      },
+      "evaluated_at": "1970-01-01T00:00:03.000000Z",
+      "comparison": "comparable",
+      "conclusion": "failure",
+      "severity": "critical",
+      "methodology_changed": false,
+      "profile_delta": -13,
+      "changes": [
+        {
+          "checkpoint_id": "1.1",
+          "from": "pass",
+          "to": "fail"
+        },
+        {
+          "checkpoint_id": "1.3",
+          "from": "partial",
+          "to": "pass"
+        }
+      ],
+      "violations": [
+        {
+          "checkpoint_id": "1.1",
+          "minimum_status": "pass",
+          "current_status": "fail",
+          "excepted": false
+        }
+      ],
+      "run_id": "00000000-0000-4000-8000-000000000011",
+      "generated_at": "1970-02-20T00:00:00.000000Z",
+      "latest_run_at": "1970-01-01T00:00:03.000000Z",
+      "next_run_at": "1970-01-03T00:00:00.000000Z"
+    }
+  },
+  "status_broken": {
+    "status": 503,
+    "body": {
+      "schema_version": "1",
+      "site_id": "00000000-0000-4000-8000-000000000012",
+      "policy": {
+        "id": "00000000-0000-4000-8000-000000000013",
+        "version": 1,
+        "profile": "stable_core"
+      },
+      "baseline": {
+        "scan_id": "00000000-0000-4000-8000-000000000014",
+        "methodology_version": "2027-01",
+        "profile_score": 84
+      },
+      "current": {
+        "scan_id": "00000000-0000-4000-8000-000000000015",
+        "methodology_version": "2027-01",
+        "profile_score": null
+      },
+      "evaluated_at": "1970-01-01T00:00:02.000000Z",
+      "comparison": "scan_failed",
+      "reason": "score_unavailable",
+      "conclusion": "error",
+      "severity": "critical",
+      "methodology_changed": false,
+      "changes": [],
+      "violations": [],
+      "run_id": "00000000-0000-4000-8000-000000000016",
+      "generated_at": "1970-02-20T00:00:00.000000Z",
+      "latest_run_at": "1970-01-01T00:00:02.000000Z",
+      "next_run_at": "1970-01-03T00:00:00.000000Z"
+    }
+  },
+  "status_newer": {
+    "status": 200,
+    "body": {
+      "schema_version": "1",
+      "site_id": "00000000-0000-4000-8000-000000000017",
+      "policy": {
+        "id": "00000000-0000-4000-8000-000000000018",
+        "version": 1,
+        "profile": "stable_core"
+      },
+      "baseline": {
+        "scan_id": "00000000-0000-4000-8000-000000000019",
+        "methodology_version": "2027-01",
+        "profile_score": 84
+      },
+      "current": {
+        "scan_id": "00000000-0000-4000-8000-000000000020",
+        "methodology_version": "2027-06",
+        "profile_score": 60
+      },
+      "evaluated_at": "1970-01-01T00:00:02.000000Z",
+      "comparison": "methodology_changed",
+      "conclusion": "neutral",
+      "severity": "warning",
+      "methodology_changed": true,
+      "standards_update": {
+        "action_required": true,
+        "from_version": "2027-01",
+        "to_version": "2027-06",
+        "practices": [
+          {
+            "checkpoint_id": "1.13",
+            "change": "introduced",
+            "name": "Check 1.13",
+            "status": "fail",
+            "why": "Why",
+            "recommendation": "Do it"
+          }
+        ],
+        "retired_checkpoint_ids": []
+      },
+      "changes": [],
+      "violations": [],
+      "run_id": "00000000-0000-4000-8000-000000000021",
+      "generated_at": "1970-02-20T00:00:00.000000Z",
+      "latest_run_at": "1970-01-01T00:00:02.000000Z",
+      "next_run_at": "1970-01-03T00:00:00.000000Z"
+    }
+  },
+  "status_norun": {
+    "status": 404,
+    "body": {
+      "type": "https://isagentready.com/problems/not-found",
+      "title": "Not found",
+      "status": 404,
+      "detail": "The request could not be completed",
+      "instance": "/api/v1/monitoring/sites/00000000-0000-4000-8000-000000000022/status",
+      "error": "not_found",
+      "message": "The request could not be completed"
+    }
+  },
+  "history": {
+    "status": 200,
+    "body": {
+      "runs": [
+        {
+          "id": "00000000-0000-4000-8000-000000000011",
+          "scan_id": "00000000-0000-4000-8000-000000000010",
+          "policy_id": "00000000-0000-4000-8000-000000000008",
+          "baseline_scan_id": "00000000-0000-4000-8000-000000000009",
+          "scheduled_for": "1970-01-01T00:00:03.000000Z",
+          "status": "evaluated",
+          "conclusion": "failure",
+          "severity": "critical",
+          "methodology_changed": false,
+          "result": {
+            "schema_version": "1",
+            "site_id": "00000000-0000-4000-8000-000000000007",
+            "policy": {
+              "id": "00000000-0000-4000-8000-000000000008",
+              "version": 1,
+              "profile": "stable_core"
+            },
+            "baseline": {
+              "scan_id": "00000000-0000-4000-8000-000000000009",
+              "methodology_version": "2027-01",
+              "profile_score": 84
+            },
+            "current": {
+              "scan_id": "00000000-0000-4000-8000-000000000010",
+              "methodology_version": "2027-01",
+              "profile_score": 71
+            },
+            "evaluated_at": "1970-01-01T00:00:03.000000Z",
+            "comparison": "comparable",
+            "conclusion": "failure",
+            "severity": "critical",
+            "methodology_changed": false,
+            "profile_delta": -13,
+            "changes": [
+              {
+                "checkpoint_id": "1.1",
+                "from": "pass",
+                "to": "fail"
+              },
+              {
+                "checkpoint_id": "1.3",
+                "from": "partial",
+                "to": "pass"
+              }
+            ],
+            "violations": [
+              {
+                "checkpoint_id": "1.1",
+                "minimum_status": "pass",
+                "current_status": "fail",
+                "excepted": false
+              }
+            ],
+            "run_id": "00000000-0000-4000-8000-000000000011"
+          },
+          "evaluated_at": "1970-01-01T00:00:03.000000Z"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000023",
+          "scan_id": "00000000-0000-4000-8000-000000000024",
+          "policy_id": "00000000-0000-4000-8000-000000000008",
+          "baseline_scan_id": "00000000-0000-4000-8000-000000000009",
+          "scheduled_for": "1970-01-01T00:00:02.000000Z",
+          "status": "evaluated",
+          "conclusion": "success",
+          "severity": "none",
+          "methodology_changed": false,
+          "result": {
+            "schema_version": "1",
+            "site_id": "00000000-0000-4000-8000-000000000007",
+            "policy": {
+              "id": "00000000-0000-4000-8000-000000000008",
+              "version": 1,
+              "profile": "stable_core"
+            },
+            "baseline": {
+              "scan_id": "00000000-0000-4000-8000-000000000009",
+              "methodology_version": "2027-01",
+              "profile_score": 84
+            },
+            "current": {
+              "scan_id": "00000000-0000-4000-8000-000000000024",
+              "methodology_version": "2027-01",
+              "profile_score": 88
+            },
+            "evaluated_at": "1970-01-01T00:00:02.000000Z",
+            "comparison": "comparable",
+            "conclusion": "success",
+            "severity": "none",
+            "methodology_changed": false,
+            "profile_delta": 4,
+            "changes": [
+              {
+                "checkpoint_id": "1.3",
+                "from": "partial",
+                "to": "pass"
+              }
+            ],
+            "violations": [],
+            "run_id": "00000000-0000-4000-8000-000000000023"
+          },
+          "evaluated_at": "1970-01-01T00:00:02.000000Z"
+        }
+      ]
+    }
+  },
+  "history_bad_cursor": {
+    "status": 400,
+    "body": {
+      "type": "https://isagentready.com/problems/invalid-cursor",
+      "title": "Bad request",
+      "status": 400,
+      "detail": "The before cursor is not a monitoring run of this site",
+      "instance": "/api/v1/monitoring/sites/00000000-0000-4000-8000-000000000007/history",
+      "error": "invalid_cursor",
+      "message": "The before cursor is not a monitoring run of this site"
+    }
+  },
+  "diff": {
+    "status": 200,
+    "body": {
+      "schema_version": "1",
+      "site_id": "00000000-0000-4000-8000-000000000007",
+      "policy": {
+        "id": "00000000-0000-4000-8000-000000000008",
+        "version": 1,
+        "profile": "stable_core"
+      },
+      "baseline": {
+        "scan_id": "00000000-0000-4000-8000-000000000009",
+        "methodology_version": "2027-01",
+        "profile_score": 84
+      },
+      "current": {
+        "scan_id": "00000000-0000-4000-8000-000000000010",
+        "methodology_version": "2027-01",
+        "profile_score": 71
+      },
+      "evaluated_at": "1970-01-01T00:00:03.000000Z",
+      "comparison": "comparable",
+      "conclusion": "failure",
+      "severity": "critical",
+      "methodology_changed": false,
+      "profile_delta": -13,
+      "changes": [
+        {
+          "checkpoint_id": "1.1",
+          "from": "pass",
+          "to": "fail"
+        },
+        {
+          "checkpoint_id": "1.3",
+          "from": "partial",
+          "to": "pass"
+        }
+      ],
+      "violations": [
+        {
+          "checkpoint_id": "1.1",
+          "minimum_status": "pass",
+          "current_status": "fail",
+          "excepted": false
+        }
+      ],
+      "run_id": "00000000-0000-4000-8000-000000000011"
+    }
+  },
+  "created": {
+    "status": 201,
+    "body": {
+      "site": {
+        "id": "00000000-0000-4000-8000-000000000025",
+        "domain": "claim.example.com",
+        "status": "pending",
+        "schedule": null,
+        "next_run_at": null,
+        "current_policy_version": 0,
+        "locale": "en",
+        "ownership_expires_at": null,
+        "channels": []
+      },
+      "management_token": "iar_mon_TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+      "proof_url": "https://claim.example.com/.well-known/isagentready-verification.txt",
+      "challenge": "isagentready-domain-verification=test-challenge"
+    }
+  },
+  "created_again": {
+    "status": 409,
+    "body": {
+      "type": "https://isagentready.com/problems/claim-pending",
+      "title": "Conflict",
+      "status": 409,
+      "detail": "The request could not be completed",
+      "instance": "/api/v1/monitoring/sites",
+      "error": "claim_pending",
+      "message": "The request could not be completed"
+    }
+  },
+  "verify": {
+    "status": 202,
+    "body": {
+      "status": "verification_queued"
+    }
+  },
+  "recover": {
+    "status": 202,
+    "body": {
+      "status": "recovery_requested"
+    }
+  },
+  "policy_created": {
+    "status": 201,
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000026",
+      "version": 2,
+      "schema_version": "1",
+      "methodology_version": "2027-01",
+      "profile": "stable_core",
+      "baseline_scan_id": "00000000-0000-4000-8000-000000000003",
+      "required_checks": [
+        {
+          "id": "1.1",
+          "minimum_status": "pass"
+        }
+      ],
+      "exceptions": [],
+      "created_at": "1970-02-20T00:00:00.000000Z"
+    }
+  },
+  "policy_refused": {
+    "status": 422,
+    "body": {
+      "type": "https://isagentready.com/problems/validation-error",
+      "title": "Validation error",
+      "status": 422,
+      "detail": "The request could not be completed",
+      "instance": "/api/v1/monitoring/sites/00000000-0000-4000-8000-000000000001/policies",
+      "error": "validation_error",
+      "message": "The request could not be completed",
+      "details": {
+        "required_checks": [
+          "is not a stable checkpoint"
+        ]
+      }
+    }
+  },
+  "paused": {
+    "status": 200,
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "domain": "passed.example.com",
+      "status": "paused",
+      "schedule": null,
+      "next_run_at": null,
+      "current_policy_version": 2,
+      "locale": "en",
+      "ownership_expires_at": "1970-04-11T00:00:00.000000Z",
+      "channels": []
+    }
+  },
+  "resumed": {
+    "status": 200,
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "domain": "passed.example.com",
+      "status": "verified",
+      "schedule": "weekly",
+      "next_run_at": "1970-02-20T00:00:00.000000Z",
+      "current_policy_version": 2,
+      "locale": "en",
+      "ownership_expires_at": "1970-04-11T00:00:00.000000Z",
+      "channels": []
+    }
+  },
+  "webhook": {
+    "status": 201,
+    "body": {
+      "channel": {
+        "id": "00000000-0000-4000-8000-000000000027",
+        "kind": "webhook",
+        "status": "verified",
+        "target": "hooks.example.net",
+        "verified_at": "1970-02-20T00:00:00.000000Z"
+      },
+      "webhook_secret": "test-webhook-secret"
+    }
+  },
+  "email": {
+    "status": 201,
+    "body": {
+      "channel": {
+        "id": "00000000-0000-4000-8000-000000000028",
+        "kind": "email",
+        "status": "pending",
+        "target": "o***@example.com",
+        "verified_at": null
+      }
+    }
+  },
+  "channel_refused": {
+    "status": 422,
+    "body": {
+      "type": "https://isagentready.com/problems/validation-error",
+      "title": "Validation error",
+      "status": 422,
+      "detail": "The request could not be completed",
+      "instance": "/api/v1/monitoring/sites/00000000-0000-4000-8000-000000000001/channels",
+      "error": "validation_error",
+      "message": "The request could not be completed",
+      "details": "[target: {\"must use HTTPS\", []}]"
+    }
+  },
+  "rotated": {
+    "status": 200,
+    "body": {
+      "channel": {
+        "id": "00000000-0000-4000-8000-000000000027",
+        "kind": "webhook",
+        "status": "verified",
+        "target": "hooks.example.net",
+        "verified_at": "1970-02-20T00:00:00.000000Z"
+      },
+      "webhook_secret": "test-webhook-secret"
+    }
+  },
+  "site_channels": {
+    "status": 200,
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "domain": "passed.example.com",
+      "status": "verified",
+      "schedule": "weekly",
+      "next_run_at": "1970-02-20T00:00:00.000000Z",
+      "current_policy_version": 2,
+      "locale": "en",
+      "ownership_expires_at": "1970-04-11T00:00:00.000000Z",
+      "channels": [
+        {
+          "id": "00000000-0000-4000-8000-000000000027",
+          "kind": "webhook",
+          "status": "verified",
+          "target": "hooks.example.net",
+          "verified_at": "1970-02-20T00:00:00.000000Z"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000028",
+          "kind": "email",
+          "status": "pending",
+          "target": "o***@example.com",
+          "verified_at": null
+        }
+      ]
+    }
+  },
+  "wrong_token": {
+    "status": 404,
+    "body": {
+      "type": "https://isagentready.com/problems/not-found",
+      "title": "Not found",
+      "status": 404,
+      "detail": "The request could not be completed",
+      "instance": "/api/v1/monitoring/sites/00000000-0000-4000-8000-000000000001",
+      "error": "not_found",
+      "message": "The request could not be completed"
+    }
+  },
+  "channel_deleted": {
+    "status": 204,
+    "body": null
+  }
+}

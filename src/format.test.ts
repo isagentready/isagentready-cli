@@ -706,3 +706,15 @@ it("keeps unavailable ranking scores distinct from a measured zero", () => {
   expect(output).toMatch(/unavailable\s+example.com/);
   expect(output).toMatch(/0\/100\s+zero.example/);
 });
+
+it("shows the profiles that use a checkpoint", () => {
+  const checkpoint = { id: "4.3", name: "Agent card", status: "fail" as const, score: 0, max_score: 4, details: null };
+  const text = formatCheckpointResult("example.com", {
+    ...checkpoint,
+    profile_applicability: ["api_tool_readiness", "agentic_commerce"],
+  });
+  expect(text).toContain("Profiles: api_tool_readiness, agentic_commerce");
+  // An empty list and an older server without the field give no line.
+  expect(formatCheckpointResult("example.com", { ...checkpoint, profile_applicability: [] })).not.toContain("Profiles");
+  expect(formatCheckpointResult("example.com", checkpoint)).not.toContain("Profiles");
+});

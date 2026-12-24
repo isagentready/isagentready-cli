@@ -1,4 +1,4 @@
-const BASE_URL = "https://isagentready.com";
+export const BASE_URL = "https://isagentready.com";
 
 /** Agent readiness stage from the agentready.org spec. */
 export type Stage = "find" | "read" | "act";
@@ -125,6 +125,8 @@ export interface Checkpoint
   failure?: Failure | null;
   score_impact?: ScoreImpact | null;
   priority?: string | null;
+  /** The purpose profiles that use this checkpoint, for example `api_tool_readiness`. */
+  profile_applicability?: string[];
   /**
    * Set by the CLI for a training exposure check. These checks have no score,
    * so `status` is "skip" and this field holds the server status (for example not_found).
@@ -462,7 +464,11 @@ export class ApiError extends Error {
     message: string,
     public readonly status: number,
     /** Seconds to wait before a retry, from Retry-After on a 429. */
-    public readonly retryAfter: number | null = null
+    public readonly retryAfter: number | null = null,
+    /** The error code of the server, for example `claim_pending`. */
+    public readonly code: string | null = null,
+    /** What the server refused in the request, from `details` of a 422. */
+    public readonly details: string | null = null
   ) {
     super(message);
     this.name = "ApiError";
@@ -525,7 +531,7 @@ export class ApiResponseError extends Error {}
 /** Fetch could not reach the configured API. */
 export class ApiTransportError extends Error {}
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Checks a scan envelope before its status or polling hint can control a client. */
@@ -607,8 +613,49 @@ const isReportShape = shape({
 /** Checks the parts of a report that a client reads without a further check. */
 export const isScanReport = (value: unknown): value is ScanReport => isReportShape(value);
 
-/** Builds an isolated transport while retaining the CLI's existing API. */
-export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient => {
+/** The request functions of one origin and one fetch. */
+export interface Transport {
+  /** Sends a request and gives the response for each HTTP status. */
+  send: (path: string, options?: RequestInit) => Promise<Response>;
+  /** Sends a request and gives the JSON body. An error status gives an ApiError. */
+  request: <T>(path: string, options?: RequestInit) => Promise<T>;
+}
+
+/** The `details` of a problem as text: a text, or the messages of each field. */
+const detailsText = (details: unknown): string | null => {
+  if (typeof details === "string") return details;
+  if (!isRecord(details)) return null;
+  const fields = Object.entries(details).map(([field, messages]) => `${field} ${[messages].flat().join(", ")}`);
+  return fields.length > 0 ? fields.join("; ") : null;
+};
+
+/** The error of a response with an error status. `clean` can change the body before the error reads it. */
+export const apiErrorOf = async (
+  response: Response,
+  clean: (body: unknown) => unknown = (body) => body
+): Promise<ApiError> => {
+  const body = clean(await response.json().catch(() => null)) as {
+    error?: string;
+    message?: string;
+    detail?: string;
+    title?: string;
+    retry_after?: unknown;
+    details?: unknown;
+  } | null;
+  const code = typeof body?.error === "string" ? body.error : null;
+  const message = body?.message ?? body?.detail ?? body?.error ?? body?.title ?? `HTTP ${response.status}`;
+
+  if (response.status === HTTP_TOO_MANY_REQUESTS) {
+    const retryAfter = parseRetryAfter(response, body);
+    const wait = retryAfter === null ? "" : ` Retry after ${retryAfter} seconds.`;
+    return new ApiError(`Rate limit exceeded.${wait}`, response.status, retryAfter, code);
+  }
+
+  return new ApiError(message, response.status, null, code, detailsText(body?.details));
+};
+
+/** Checks the configuration and builds the request functions. */
+export const createTransport = (configuration: ApiClientOptions = {}): Transport => {
   let origin: URL;
   try {
     origin = new URL(configuration.baseUrl ?? BASE_URL);
@@ -620,11 +667,10 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
     throw new ClientConfigError("baseUrl must be an HTTP or HTTPS origin without credentials, path, query or fragment");
   }
   const baseUrl = origin.origin;
-  const request = async <T>(path: string, options?: RequestInit): Promise<T> => {
-    const url = `${baseUrl}${path}`;
-    let response: Response;
+
+  const send = async (path: string, options?: RequestInit): Promise<Response> => {
     try {
-      response = await (configuration.fetch ?? globalThis.fetch)(url, {
+      return await (configuration.fetch ?? globalThis.fetch)(`${baseUrl}${path}`, {
         ...options,
         headers: {
           "Content-Type": "application/json",
@@ -635,28 +681,20 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
     } catch (error) {
       throw new ApiTransportError(error instanceof Error ? error.message : "Request failed");
     }
+  };
 
-    if (!response.ok && response.status !== 202) {
-      const body = (await response.json().catch(() => null)) as {
-        error?: string;
-        message?: string;
-        detail?: string;
-        title?: string;
-        retry_after?: unknown;
-      } | null;
-      const message = body?.message ?? body?.detail ?? body?.error ?? body?.title ?? `HTTP ${response.status}`;
-
-      if (response.status === HTTP_TOO_MANY_REQUESTS) {
-        const retryAfter = parseRetryAfter(response, body);
-        const wait = retryAfter === null ? "" : ` Retry after ${retryAfter} seconds.`;
-        throw new ApiError(`Rate limit exceeded.${wait}`, response.status, retryAfter);
-      }
-
-      throw new ApiError(message, response.status);
-    }
-
+  const request = async <T>(path: string, options?: RequestInit): Promise<T> => {
+    const response = await send(path, options);
+    if (!response.ok) throw await apiErrorOf(response);
     return response.json() as Promise<T>;
   };
+
+  return { send, request };
+};
+
+/** Builds an isolated transport while retaining the CLI's existing API. */
+export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient => {
+  const { request } = createTransport(configuration);
 
   const queryString = (params: URLSearchParams): string => {
     const query = params.toString();

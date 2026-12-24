@@ -17,7 +17,7 @@ import {
   formatVerifyReport,
   spinner,
 } from "./format.js";
-import { validateDomain, validateUrl, ValidationError } from "./validate.js";
+import { redactTokens, validateDomain, validateUrl, ValidationError } from "./validate.js";
 import { isJsonMode, applyFieldMask, printable, printableData } from "./output.js";
 import {
   EXIT,
@@ -30,6 +30,8 @@ import {
   runVerify,
 } from "./checkpoints.js";
 import type { CommandError, CommandResult, MethodologyView } from "./checkpoints.js";
+import { registerMonitorCommands } from "./monitor-commands.js";
+import { getMonitorSchema } from "./monitor-schema.js";
 
 const require = createRequire(import.meta.url);
 const { version: VERSION } = require("../package.json") as { version: string };
@@ -50,7 +52,9 @@ program
   .name("isagentready")
   .description("Scan any website for AI agent readiness. Supports --json and piped output for AI agents.")
   .version(VERSION)
-  .enablePositionalOptions();
+  .enablePositionalOptions()
+  // Commander repeats a wrong argument. A token in the wrong place must not go to a log.
+  .configureOutput({ outputError: (text, write) => write(redactTokens(text)) });
 
 // ── scan ──────────────────────────────────────────────────────────────────────
 
@@ -392,22 +396,34 @@ program
     }
   );
 
+// ── monitor ───────────────────────────────────────────────────────────────────
+
+registerMonitorCommands(program, {
+  useOptions: (options) => {
+    activeOutputOptions = options;
+  },
+  withSpinner: (options, message, run) => withSpinner(isJsonMode(options), message, run),
+  printResult: (result, options, text) => printResult(result, options, text),
+});
+
 // ── schema ────────────────────────────────────────────────────────────────────
 
 program
   .command("schema")
   .description("Dump CLI schema as JSON for runtime introspection by AI agents")
-  .argument("[command]", "Command to describe (e.g. scan, results, checkpoints). Omit for all commands.")
-  .action((command?: string) => {
+  .argument("[command...]", "Command to describe (e.g. scan, monitor or monitor status). Omit for all commands.")
+  .action((words: string[]) => {
     const schema = getSchema();
+    const command = words.join(" ");
 
     if (command) {
       const cmd = schema.commands.find((c) => c.name === command);
-      if (!cmd) {
+      const group = schema.commands.filter((c) => c.name.startsWith(`${command} `));
+      if (!cmd && group.length === 0) {
         handleError(new Error(`Unknown command: ${command}`), EXIT_VALIDATION);
         return;
       }
-      console.log(JSON.stringify(cmd, null, 2));
+      console.log(JSON.stringify(cmd ?? { name: command, commands: group }, null, 2));
     } else {
       console.log(JSON.stringify(schema, null, 2));
     }
@@ -464,9 +480,11 @@ const handleError = (err: unknown, exitCode: number = EXIT_ERROR): void => {
   printError(message, code, retryAfter);
 };
 
-const exitWithError = (error: CommandError): void => printError(error.message, error.exitCode, null);
+const exitWithError = (error: CommandError): void => printError(error.message, error.exitCode, error.retryAfter ?? null);
 
-const printError = (message: string, code: number, retryAfter: number | null): void => {
+const printError = (text: string, code: number, retryAfter: number | null): void => {
+  // A message can repeat a wrong argument, and that can be a token.
+  const message = redactTokens(text);
   if (isJsonMode(activeOutputOptions)) {
     console.error(
       JSON.stringify({
@@ -483,7 +501,7 @@ const printError = (message: string, code: number, retryAfter: number | null): v
   process.exit(code);
 };
 
-interface SchemaOutput {
+export interface SchemaOutput {
   /** Name of the JSON shape. The API types in the package source use the same names. */
   type: string;
   description: string;
@@ -491,7 +509,7 @@ interface SchemaOutput {
   fields: string[];
 }
 
-interface SchemaCommand {
+export interface SchemaCommand {
   name: string;
   description: string;
   arguments?: Array<{ name: string; required: boolean; description: string }>;
@@ -535,7 +553,7 @@ const CONTRACT_FIELDS = [
   "aggregate",
 ];
 
-const RESULT_FIELDS = ["status", "score", "max_score", "applicable", "failure", "score_impact", "priority", "aggregate"];
+const RESULT_FIELDS = ["status", "score", "max_score", "applicable", "failure", "score_impact", "priority", "profile_applicability", "aggregate"];
 
 const SCAN_RESULT_OUTPUT: SchemaOutput = {
   type: "ScanResult",
@@ -732,11 +750,12 @@ const getSchema = (): {
         fields: ["entries", "total", "page", "per_page", "total_pages"],
       },
     },
+    ...getMonitorSchema(OUTPUT_OPTIONS),
     {
       name: "schema",
       description: "Dump CLI schema as JSON for runtime introspection by AI agents.",
       arguments: [
-        { name: "command", required: false, description: "Command to describe. Omit for full schema." },
+        { name: "command", required: false, description: "Command to describe, e.g. scan or monitor status. Omit for full schema." },
       ],
     },
   ],

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createClient } from "./sdk.js";
+import { createClient, createMonitoringClient, createMonitoringSite, recoverMonitoringSite } from "./sdk.js";
+import monitoring from "./fixtures/monitoring.json" with { type: "json" };
 import methodology from "./fixtures/methodology.json" with { type: "json" };
 
 const json = (value: unknown, status = 200, headers: HeadersInit = {}): Response =>
@@ -343,5 +344,63 @@ it("distinguishes a failed scan from a network failure", async () => {
       status: null,
       retryAfter: null,
     },
+  });
+});
+
+describe("the monitoring client", () => {
+  const siteId = "00000000-0000-4000-8000-000000000001";
+  const token = `iar_mon_${"T".repeat(43)}`;
+  const answering = (recording: { status: number; body: unknown }) =>
+    vi.fn(async (_url: unknown, _init?: RequestInit): Promise<Response> =>
+      recording.body === null ? new Response(null, { status: recording.status }) : json(recording.body, recording.status),
+    );
+
+  it("gives a failed check as data and a refused request as an error", async () => {
+    const fetch = answering(monitoring.status_failed);
+    const failed = await createMonitoringClient({ siteId, token, fetch }).getStatus();
+    expect(failed).toEqual({ ok: true, data: { state: "failed", ...monitoring.status_failed.body } });
+    const headers = new Headers(fetch.mock.calls[0]?.[1]?.headers);
+    expect(headers.get("authorization")).toBe(`Bearer ${token}`);
+    expect(headers.get("user-agent")).toBe("isagentready-sdk");
+
+    const input = {
+      request_id: siteId,
+      schema_version: "1",
+      profile: "stable_core",
+      baseline_scan_id: siteId,
+      required_checks: [],
+    } as const;
+    const refused = await createMonitoringClient({ siteId, token, fetch: answering(monitoring.policy_refused) }).createPolicy(
+      { ...input, required_checks: [] },
+    );
+    expect(refused).toMatchObject({
+      ok: false,
+      error: { kind: "http", status: 422, code: "validation_error", details: "required_checks is not a stable checkpoint" },
+    });
+  });
+
+  it("gives an error, not an exception, for a bad token, and does not repeat it", async () => {
+    const fetch = answering(monitoring.site);
+    for (const access of [{ siteId, token: "hunter2" }, { siteId: token, token }, { siteId, token: undefined as never }]) {
+      const result = await createMonitoringClient({ ...access, fetch }).getSite();
+      expect(result).toMatchObject({ ok: false, error: { kind: "invalid_input", status: null } });
+      expect(JSON.stringify(result)).not.toMatch(/hunter2|iar_mon_T/);
+    }
+    const plain = await createMonitoringClient({ siteId, token, fetch, baseUrl: "http://api.example" }).getSite();
+    expect(plain).toMatchObject({ ok: false, error: { kind: "invalid_input" } });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("creates and recovers a site without a token, and deletes one with it", async () => {
+    const create = answering(monitoring.created);
+    expect(await createMonitoringSite({ url: "https://claim.example.com" }, { fetch: create })).toEqual({
+      ok: true,
+      data: monitoring.created.body,
+    });
+    const conflict = await createMonitoringSite({ url: "https://claim.example.com" }, { fetch: answering(monitoring.created_again) });
+    expect(conflict).toMatchObject({ ok: false, error: { status: 409, code: "claim_pending" } });
+    expect(await recoverMonitoringSite(siteId, { fetch: answering(monitoring.recover) })).toMatchObject({ ok: true });
+    const removed = await createMonitoringClient({ siteId, token, fetch: answering({ status: 204, body: null }) }).deleteSite();
+    expect(removed).toEqual({ ok: true, data: undefined });
   });
 });

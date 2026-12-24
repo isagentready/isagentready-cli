@@ -1,5 +1,6 @@
 import {
   ApiError,
+  ScanFailedError,
   getCheckpoint,
   getMethodology,
   getMethodologyChangelog,
@@ -69,9 +70,12 @@ const isStableId = (id: string): boolean => id.startsWith(STABLE_PREFIX);
 export const stableIdOf = (cp: IdSource): string | null =>
   cp.checkpoint_id ?? cp.stable_id ?? (isStableId(cp.id) ? cp.id : null);
 
-/** The legacy id (`4.3`), or null when the server sends only the stable id. */
+/**
+ * The legacy id (`4.3`), or null when the server sends only the stable id. For a checkpoint that
+ * started in methodology 2027-01, the catalog repeats the stable id in `legacy_id`.
+ */
 export const legacyIdOf = (cp: IdSource): string | null =>
-  cp.legacy_id ?? (isStableId(cp.id) ? null : cp.id);
+  [cp.legacy_id, cp.id].find((id) => id != null && !isStableId(id)) ?? null;
 
 /** True for a fail or partial status. A checkpoint that does not apply to the site is never failing. */
 export const isFailing = (cp: Pick<Checkpoint, "status" | "applicable">): boolean =>
@@ -206,6 +210,7 @@ const isNotFound = (err: unknown): boolean => err instanceof ApiError && err.sta
 
 const toFailure = (err: unknown): { ok: false; error: CommandError } => {
   if (err instanceof ValidationError) return fail(err.message, EXIT.VALIDATION);
+  if (err instanceof ScanFailedError) return fail(err.message, EXIT.SCAN_FAILED);
   if (isNotFound(err)) return fail((err as ApiError).message, EXIT.NOT_FOUND);
   return fail(err instanceof Error ? err.message : String(err), EXIT.ERROR);
 };

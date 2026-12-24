@@ -2,7 +2,7 @@
 
 import { createRequire } from "node:module";
 import { Command } from "commander";
-import { getScanResults, startScan, pollUntilComplete, getRankings, ApiError } from "./api.js";
+import { getScanResults, startScan, pollUntilComplete, getRankings, ApiError, ScanFailedError } from "./api.js";
 import type { ScanResult } from "./api.js";
 import {
   formatScanResult,
@@ -39,6 +39,10 @@ const EXIT_ERROR = EXIT.ERROR;
 const EXIT_VALIDATION = EXIT.VALIDATION;
 const EXIT_SCAN_FAILED = EXIT.SCAN_FAILED;
 const EXIT_NOT_FOUND = EXIT.NOT_FOUND;
+
+const DEFAULT_PER_PAGE = 25;
+/** The largest page that the API gives. `--page-all` uses it, because the API limits the requests per hour. */
+const MAX_PER_PAGE = 100;
 
 const FIELDS_HELP = "Comma-separated fields to include. Dot paths select nested fields (e.g. categories.checkpoints.status)";
 
@@ -117,12 +121,6 @@ program
           },
           { firstWaitSeconds: initial.retry_after }
         );
-
-        if (result.status === "failed") {
-          s?.stop();
-          handleError(new Error(`Scan failed for ${domain}`), EXIT_SCAN_FAILED);
-          return;
-        }
 
         s?.stop("Scan complete");
         await outputResult(result, options);
@@ -312,7 +310,7 @@ program
   .command("rankings")
   .description("Browse AI agent readiness rankings")
   .option("-p, --page <number>", "Page number", "1")
-  .option("-n, --per-page <number>", "Results per page", "25")
+  .option("-n, --per-page <number>", `Results per page (default: ${DEFAULT_PER_PAGE}, or ${MAX_PER_PAGE} with --page-all)`)
   .option("-g, --grade <range>", "Filter by grade range (high, mid, low)")
   .option("-s, --search <query>", "Search by domain")
   .option("--sort <field>", "Sort order (score_desc, score_asc, domain, newest)", "score_desc")
@@ -323,7 +321,7 @@ program
   .action(
     async (options: {
       page: string;
-      perPage: string;
+      perPage?: string;
       grade?: string;
       search?: string;
       sort: string;
@@ -332,12 +330,13 @@ program
       activeOutputOptions = options;
       const json = isJsonMode(options);
       const s = !json ? spinner() : null;
+      const defaultPerPage = options.pageAll ? MAX_PER_PAGE : DEFAULT_PER_PAGE;
+      const perPage = Math.min(parseInt(options.perPage ?? "", 10) || defaultPerPage, MAX_PER_PAGE);
       try {
         // --page-all: stream all pages as NDJSON
         if (options.pageAll) {
           let page = 1;
           let totalPages = 1;
-          const perPage = Math.min(parseInt(options.perPage, 10) || 100, 100);
 
           do {
             const result = await getRankings({
@@ -364,7 +363,7 @@ program
 
         const result = await getRankings({
           page: parseInt(options.page, 10),
-          per_page: Math.min(parseInt(options.perPage, 10) || 25, 100),
+          per_page: perPage,
           grade_range: options.grade as "high" | "mid" | "low" | undefined,
           search: options.search,
           sort: options.sort as "score_desc" | "score_asc" | "domain" | "newest",
@@ -456,9 +455,14 @@ const printResult = <T>(
 // Track current command's output options for error formatting
 let activeOutputOptions: OutputOptions = {};
 
+/** The exit code of an error that has its own code. Null for each other error. */
+const ownExitCode = (err: unknown): number | null => {
+  if (err instanceof ValidationError) return EXIT_VALIDATION;
+  return err instanceof ScanFailedError ? EXIT_SCAN_FAILED : null;
+};
+
 const handleError = (err: unknown, exitCode: number = EXIT_ERROR): void => {
-  const isValidation = err instanceof ValidationError;
-  const code = isValidation ? EXIT_VALIDATION : exitCode;
+  const code = ownExitCode(err) ?? exitCode;
   const message = err instanceof Error ? err.message : String(err);
   const retryAfter = err instanceof ApiError ? err.retryAfter : null;
   printError(message, code, retryAfter);
@@ -719,7 +723,7 @@ const getSchema = (): {
       description: "Browse AI agent readiness rankings with filtering and sorting.",
       options: [
         { flags: "-p, --page <number>", description: "Page number", default: "1" },
-        { flags: "-n, --per-page <number>", description: "Results per page", default: "25" },
+        { flags: "-n, --per-page <number>", description: "Results per page. The default is 100 with --page-all", default: "25" },
         { flags: "-g, --grade <range>", description: "Filter by grade range: high (score 75 or more), mid (60 to 74), low (below 60)" },
         { flags: "-s, --search <query>", description: "Search by domain" },
         { flags: "--sort <field>", description: "Sort: score_desc, score_asc, domain, newest", default: "score_desc" },

@@ -2,6 +2,8 @@ const CONTROL_CHARS = /[\x00-\x1f]/;
 const PATH_TRAVERSAL = /\.\.\//;
 const EMBEDDED_QUERY = /[?#]/;
 const URL_ENCODED = /%[0-9a-fA-F]{2}/;
+/** The scheme at the start of a URL, such as `https:`. The text before a port, as in `example.com:8080`, is a host. */
+const SCHEME = /^[a-z][a-z0-9+.-]*:(?!\d+([/?#]|$))/i;
 
 export class ValidationError extends Error {
   constructor(message: string) {
@@ -25,11 +27,11 @@ export const validateDomain = (input: string): string => {
   }
 
   const cleaned = input
+    .trim()
+    .toLowerCase()
     .replace(/^https?:\/\//, "")
     .replace(/\/.*$/, "")
-    .replace(/^www\./, "")
-    .toLowerCase()
-    .trim();
+    .replace(/^(www\.)+/, "");
 
   if (!cleaned || cleaned.length > 253) {
     throw new ValidationError("Invalid domain");
@@ -50,7 +52,8 @@ export const validateUrl = (input: string): string => {
     throw new ValidationError("URL contains path traversal sequences");
   }
 
-  const url = input.startsWith("http") ? input : `https://${input}`;
+  const target = input.trim();
+  const url = SCHEME.test(target) ? target : `https://${target}`;
 
   try {
     const parsed = new URL(url);

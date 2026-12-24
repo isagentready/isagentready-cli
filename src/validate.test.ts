@@ -29,6 +29,13 @@ describe("validateDomain", () => {
     expect(validateDomain("www.example.com")).toBe("example.com");
   });
 
+  it.each(["WWW.example.com", "Www.Example.com", " www.example.com", "https://WWW.example.com/", "HTTPS://www.example.com", " https://example.com/path ", "www.www.example.com"])(
+    "gives the same domain for %j",
+    (input) => {
+      expect(validateDomain(input)).toBe("example.com");
+    }
+  );
+
   it("strips path", () => {
     expect(validateDomain("example.com/path/to/page")).toBe("example.com");
   });
@@ -103,6 +110,24 @@ describe("validateUrl", () => {
 
   it("rejects path traversal", () => {
     expect(() => validateUrl("https://example.com/../../etc/passwd")).toThrow(ValidationError);
+  });
+
+  it.each([
+    ["httpbin.org", "https://httpbin.org/"],
+    ["http.cat/404", "https://http.cat/404"],
+    ["HTTPS://example.com", "https://example.com/"],
+    ["Http://Example.com/Path", "http://example.com/Path"],
+    [" https://example.com ", "https://example.com/"],
+    ["https:/example.com", "https://example.com/"],
+    ["http:127.0.0.1", "http://127.0.0.1/"],
+    ["example.com:8080/path", "https://example.com:8080/path"],
+    ["httpbin.org:8080", "https://httpbin.org:8080/"],
+  ])("keeps the host of %j", (input, url) => {
+    expect(validateUrl(input)).toBe(url);
+  });
+
+  it.each(["ftp://example.com", "FTP://example.com", "file:///etc/hosts", "ws://example.com", "mailto:info@example.com"])("rejects the scheme of %s", (input) => {
+    expect(() => validateUrl(input)).toThrow("URL must use http:// or https://");
   });
 
   it("rejects invalid URLs", () => {

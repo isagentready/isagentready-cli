@@ -69,6 +69,12 @@ describe("checkpoint ids", () => {
     expect(legacyIdOf(definition as never)).toBe("4.3");
   });
 
+  it("has no legacy id when the catalog repeats the stable id in legacy_id", () => {
+    const started2027 = { ...definition, id: "ia.semantic-structure", legacy_id: "ia.semantic-structure" };
+    expect(stableIdOf(started2027)).toBe("ia.semantic-structure");
+    expect(legacyIdOf(started2027)).toBeNull();
+  });
+
   it("has no stable id in a legacy result", () => {
     const cp = findCheckpoint(legacyScan, "4.3")!;
     expect(stableIdOf(cp)).toBeNull();
@@ -705,6 +711,20 @@ describe("runVerify", () => {
 
     expect(mockFetch.mock.calls[0]![1]).toMatchObject({ method: "POST" });
     expect(requestedUrls()[1]).toContain("include=contract");
+  });
+
+  it("exits with scan failed when the scan of --rescan fails", async () => {
+    const scan = { id: "scan-1", domain: "example.com" };
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ ...scan, status: "pending" }, 202))
+      .mockResolvedValueOnce(jsonResponse({ ...scan, status: "failed" }));
+
+    const result = await runVerify("4.3", "example.com", { rescan: true });
+
+    expect(result).toEqual({
+      ok: false,
+      error: { message: "Scan failed for example.com", exitCode: EXIT.SCAN_FAILED },
+    });
   });
 
   it("exits with not found for an id that is not in the scan", async () => {

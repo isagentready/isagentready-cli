@@ -522,7 +522,10 @@ export class ClientConfigError extends Error {}
 /** A successful HTTP response with an unexpected body shape. */
 export class ApiResponseError extends Error {}
 
-/** Fetch could not reach the configured API. */
+/** The server ended the scan with the status `failed`. */
+export class ScanFailedError extends Error {}
+
+/** Fetch could not reach the configured API, or the connection broke before the end of the body. */
 export class ApiTransportError extends Error {}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -607,6 +610,18 @@ const isReportShape = shape({
 /** Checks the parts of a report that a client reads without a further check. */
 export const isScanReport = (value: unknown): value is ScanReport => isReportShape(value);
 
+const toTransportError = (error: unknown): ApiTransportError =>
+  new ApiTransportError(error instanceof Error ? error.message : "Request failed");
+
+/** Reads the JSON of a response. A SyntaxError means that the full body arrived and is not JSON. */
+const readJson = async <T>(response: Response): Promise<T> => {
+  try {
+    return (await response.json()) as T;
+  } catch (error) {
+    throw error instanceof SyntaxError ? error : toTransportError(error);
+  }
+};
+
 /** Builds an isolated transport while retaining the CLI's existing API. */
 export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient => {
   let origin: URL;
@@ -633,7 +648,7 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
         },
       });
     } catch (error) {
-      throw new ApiTransportError(error instanceof Error ? error.message : "Request failed");
+      throw toTransportError(error);
     }
 
     if (!response.ok && response.status !== 202) {
@@ -655,7 +670,7 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
       throw new ApiError(message, response.status);
     }
 
-    return response.json() as Promise<T>;
+    return readJson<T>(response);
   };
 
   const queryString = (params: URLSearchParams): string => {
@@ -744,6 +759,7 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
 
   /** Poll wait when the server sends no hint. Each poll uses API quota. */
   const DEFAULT_POLL_SECONDS = 5;
+  const MIN_POLL_SECONDS = 1;
   const MAX_POLL_SECONDS = 60;
   const POLL_DEADLINE_MS = 5 * 60 * 1000;
 
@@ -761,7 +777,7 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
     });
 
   const pollWaitMs = (seconds: number | undefined): number =>
-    Math.min(Math.max(seconds ?? DEFAULT_POLL_SECONDS, 1), MAX_POLL_SECONDS) * 1000;
+    Math.min(Math.max(seconds ?? DEFAULT_POLL_SECONDS, MIN_POLL_SECONDS), MAX_POLL_SECONDS) * 1000;
 
   /**
    * Polls the scan result until it completes. Waits the Retry-After seconds that
@@ -790,14 +806,14 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
           if (controller.signal.aborted) throw new Error(timeoutMessage);
           if (!isScanResult(result)) throw new ApiResponseError("Unexpected scan response");
           if (result.status === "completed") return result;
-          if (result.status === "failed") throw new Error(`Scan failed for ${domain}`);
+          if (result.status === "failed") throw new ScanFailedError(`Scan failed for ${domain}`);
           if (result.status === "canceled") throw new Error(`Scan canceled for ${domain}`);
 
           onProgress?.(result.status);
           waitMs = pollWaitMs(result.retry_after);
         } catch (err) {
           const limited = err instanceof ApiError && err.status === HTTP_TOO_MANY_REQUESTS;
-          const retryMs = limited && err.retryAfter !== null ? err.retryAfter * 1000 : null;
+          const retryMs = limited && err.retryAfter !== null ? Math.max(err.retryAfter, MIN_POLL_SECONDS) * 1000 : null;
           if (retryMs === null || Date.now() + retryMs >= deadline) throw err;
           waitMs = retryMs;
         }

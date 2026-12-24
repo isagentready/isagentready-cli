@@ -228,6 +228,8 @@ Stream all ranked websites as newline-delimited JSON:
 isagentready rankings --page-all --fields domain,overall_score | wc -l
 ```
 
+`--page-all` gets 100 sites per request, because the API allows 100 requests per hour. `--per-page` sets another number.
+
 ### Dry run
 
 Validate inputs without hitting the API:

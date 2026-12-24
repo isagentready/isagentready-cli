@@ -69,6 +69,12 @@ describe("checkpoint ids", () => {
     expect(legacyIdOf(definition as never)).toBe("4.3");
   });
 
+  it("has no legacy id when the catalog repeats the stable id in legacy_id", () => {
+    const started2027 = { ...definition, id: "ia.semantic-structure", legacy_id: "ia.semantic-structure" };
+    expect(stableIdOf(started2027)).toBe("ia.semantic-structure");
+    expect(legacyIdOf(started2027)).toBeNull();
+  });
+
   it("has no stable id in a legacy result", () => {
     const cp = findCheckpoint(legacyScan, "4.3")!;
     expect(stableIdOf(cp)).toBeNull();

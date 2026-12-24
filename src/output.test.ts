@@ -151,6 +151,15 @@ describe("applyFieldMask nested paths", () => {
     });
   });
 
+  it("leaves out the list elements that do not have the path", () => {
+    const definition = { ar_practice_ids: ["AR-READ-06", "AR-ACT-01"], references: [{ title: "Spec" }, "https://example.com", null] };
+
+    expect(applyFieldMask(definition, "ar_practice_ids.id,references.title")).toEqual({
+      ar_practice_ids: [],
+      references: [{ title: "Spec" }, null],
+    });
+  });
+
   it("applies the mask to each element of a top-level array", () => {
     expect(applyFieldMask([{ id: "a", x: 1 }, { id: "b", x: 2 }], "id")).toEqual([{ id: "a" }, { id: "b" }]);
   });

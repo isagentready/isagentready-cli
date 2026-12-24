@@ -86,6 +86,8 @@ Stream all ranked websites as NDJSON (one JSON object per line):
 isagentready rankings --page-all --fields domain,overall_score,letter_grade
 ```
 
+Do not add `--per-page` with a small number. The default of 100 sites per request keeps the full list inside the hourly request limit. Exit code 1 means that the list is not complete.
+
 ### Runtime introspection
 Use the `schema` command to discover available commands and parameters:
 

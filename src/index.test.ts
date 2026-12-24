@@ -3,10 +3,13 @@ import { createServer } from "node:http";
 import type { RequestListener, Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const root = resolve(import.meta.dirname, "..");
-const CLI_TIMEOUT_MS = 30_000;
+const CLI_TIMEOUT_MS = 20_000;
+
+// The limit of the process ends first, so a slow run shows as a stopped process.
+vi.setConfig({ testTimeout: CLI_TIMEOUT_MS + 5_000 });
 
 /** Sends the API requests of the CLI process to the server of the test. */
 const REDIRECT = `data:text/javascript,${encodeURIComponent(`
@@ -29,13 +32,18 @@ const serve = async (listener: RequestListener): Promise<string> => {
   return `http://127.0.0.1:${(started.address() as AddressInfo).port}`;
 };
 
+/** Rejects when the process did not end by itself, for example at the time limit. */
 const runCli = (api: string, ...args: string[]): Promise<CliRun> =>
-  new Promise((done) => {
+  new Promise((done, reject) => {
     execFile(
       process.execPath,
       ["--import", "tsx", "--import", REDIRECT, "src/index.ts", ...args],
       { cwd: root, env: { ...process.env, TEST_API: api }, timeout: CLI_TIMEOUT_MS },
-      (error, stdout, stderr) => done({ exitCode: error ? Number(error.code) : 0, stdout, stderr })
+      (error, stdout, stderr) => {
+        const exitCode = error ? error.code : 0;
+        if (typeof exitCode === "number") done({ exitCode, stdout, stderr });
+        else reject(error);
+      }
     );
   });
 
@@ -91,8 +99,9 @@ describe("rankings", () => {
   ])("asks for $pageSize sites per page with $args", async ({ args, pageSize }) => {
     const { api, pageSizes } = await rankingsServer();
 
-    await runCli(api, "rankings", ...args);
+    const result = await runCli(api, "rankings", ...args);
 
+    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
     expect(new Set(pageSizes)).toEqual(new Set([pageSize]));
   });
 });
@@ -113,5 +122,19 @@ describe("scan", () => {
     expect(result.exitCode).toBe(exitCode);
     if (exitCode === 0) expect(JSON.parse(result.stdout)).toMatchObject({ status });
     else expect(JSON.parse(result.stderr)).toEqual({ error: true, message: "Scan failed for example.com", exit_code: exitCode });
+  });
+
+  it("exits with 2 and sends no request for a URL with another scheme", async () => {
+    let requests = 0;
+    const api = await serve((_request, response) => {
+      requests += 1;
+      response.end("{}");
+    });
+
+    const result = await runCli(api, "scan", "ftp://example.com", "--json");
+
+    expect(requests).toBe(0);
+    expect(result.exitCode).toBe(2);
+    expect(JSON.parse(result.stderr)).toEqual({ error: true, message: "URL must use http:// or https://", exit_code: 2 });
   });
 });

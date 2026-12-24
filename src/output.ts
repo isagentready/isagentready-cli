@@ -70,11 +70,17 @@ const buildMaskTree = (fields: string): Map<string, MaskTree> => {
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Returns undefined when the path does not exist in the value. A list keeps only the elements that have the path. */
+/**
+ * Returns undefined when the path does not exist in the value. A list keeps only the elements that have the path.
+ * A list with elements but without a match gives undefined, because an empty list says that there are no elements.
+ */
 const project = (value: unknown, tree: MaskTree): unknown => {
   if (tree === true) return value;
   if (value === null) return null;
-  if (Array.isArray(value)) return value.map((item) => project(item, tree)).filter((item) => item !== undefined);
+  if (Array.isArray(value)) {
+    const matches = value.map((item) => project(item, tree)).filter((item) => item !== undefined);
+    return matches.length === 0 && value.length > 0 ? undefined : matches;
+  }
   if (!isPlainObject(value)) return undefined;
 
   const result: Record<string, unknown> = {};

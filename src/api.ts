@@ -610,6 +610,18 @@ const isReportShape = shape({
 /** Checks the parts of a report that a client reads without a further check. */
 export const isScanReport = (value: unknown): value is ScanReport => isReportShape(value);
 
+const toTransportError = (error: unknown): ApiTransportError =>
+  new ApiTransportError(error instanceof Error ? error.message : "Request failed");
+
+/** Reads the JSON of a response. A SyntaxError means that the full body arrived and is not JSON. */
+const readJson = async <T>(response: Response): Promise<T> => {
+  try {
+    return (await response.json()) as T;
+  } catch (error) {
+    throw error instanceof SyntaxError ? error : toTransportError(error);
+  }
+};
+
 /** Builds an isolated transport while retaining the CLI's existing API. */
 export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient => {
   let origin: URL;
@@ -636,7 +648,7 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
         },
       });
     } catch (error) {
-      throw new ApiTransportError(error instanceof Error ? error.message : "Request failed");
+      throw toTransportError(error);
     }
 
     if (!response.ok && response.status !== 202) {
@@ -658,7 +670,7 @@ export const createApiClient = (configuration: ApiClientOptions = {}): ApiClient
       throw new ApiError(message, response.status);
     }
 
-    return response.json() as Promise<T>;
+    return readJson<T>(response);
   };
 
   const queryString = (params: URLSearchParams): string => {

@@ -192,6 +192,25 @@ it("returns structured HTTP, JSON and transport errors without throwing", async 
   });
 });
 
+it("reports a connection that breaks inside the body as a network error", async () => {
+  const cut = createClient({
+    fetch: async (): Promise<Response> =>
+      new Response(
+        new ReadableStream({
+          start: (controller): void => {
+            controller.enqueue(new TextEncoder().encode('{"version": "2027-01",'));
+            controller.error(new TypeError("terminated"));
+          },
+        })
+      ),
+  });
+
+  expect(await cut.getMethodology()).toEqual({
+    ok: false,
+    error: { kind: "network", message: "terminated", status: null, retryAfter: null },
+  });
+});
+
 it("rejects unsafe client origins without exposing embedded credentials", async () => {
   const transport = vi.fn(async (): Promise<Response> => json(methodology));
   const client = createClient({ baseUrl: "https://user:secret@example.com", fetch: transport });

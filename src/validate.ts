@@ -27,11 +27,11 @@ export const validateDomain = (input: string): string => {
   }
 
   const cleaned = input
+    .trim()
+    .toLowerCase()
     .replace(/^https?:\/\//, "")
     .replace(/\/.*$/, "")
-    .replace(/^www\./, "")
-    .toLowerCase()
-    .trim();
+    .replace(/^(www\.)+/, "");
 
   if (!cleaned || cleaned.length > 253) {
     throw new ValidationError("Invalid domain");

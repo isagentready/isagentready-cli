@@ -29,6 +29,13 @@ describe("validateDomain", () => {
     expect(validateDomain("www.example.com")).toBe("example.com");
   });
 
+  it.each(["WWW.example.com", "Www.Example.com", " www.example.com", "https://WWW.example.com/", "HTTPS://www.example.com", " https://example.com/path ", "www.www.example.com"])(
+    "gives the same domain for %j",
+    (input) => {
+      expect(validateDomain(input)).toBe("example.com");
+    }
+  );
+
   it("strips path", () => {
     expect(validateDomain("example.com/path/to/page")).toBe("example.com");
   });

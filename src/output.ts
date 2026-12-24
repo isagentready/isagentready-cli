@@ -71,8 +71,9 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * Returns undefined when the path does not exist in the value. A list keeps only the elements that have the path.
- * A list with elements but without a match gives undefined, because an empty list says that there are no elements.
+ * Keeps the listed fields of an object. An object without these fields gives an empty object, and null stays null.
+ * A value that cannot have fields, such as a text, gives undefined. A list leaves out each element that gives
+ * undefined. When no element stays, the list gives undefined too: an empty list says that there are no elements.
  */
 const project = (value: unknown, tree: MaskTree): unknown => {
   if (tree === true) return value;

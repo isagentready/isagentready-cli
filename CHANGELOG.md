@@ -34,6 +34,15 @@ These changes apply to the types of `isagentready/sdk`. The old types did not ma
 * put the checkpoints that change the score first in `results --failing`.
 * end the fix loop in `CONTEXT.md` with `verify --rescan`, because a plain `verify` can read a cached scan from before the fix.
 * remove the stale version line from the `CONTEXT.md` front matter.
+* get 100 sites per request with `rankings --page-all`. The command got 25, so it stopped at the hourly request limit before the end of the list.
+* exit 3 when a scan fails in `scan` and `verify --rescan`. Both commands exited 1.
+* accept a host that starts with `http`, such as `httpbin.org`, and a scheme in capitals, such as `HTTPS://example.com`.
+* refuse a URL with another scheme, such as `ftp://example.com`. The CLI sent `https://ftp//example.com`.
+* remove `www.` from a domain in capitals or after a space.
+* wait at least one second after a rate limit in `scan`. With `Retry-After: 0`, the command polled without a wait.
+* leave out the list elements that do not have the path of `--fields`. The output had `null` for each one.
+* give the error kind `network` in the SDK when the connection breaks inside the body. The kind was `operation`.
+* show no legacy id in `checkpoints` and `explain` for a checkpoint that has none.
 
 ## [0.4.1](https://github.com/BartWaardenburg/isagentready-cli/compare/v0.4.0...v0.4.1) (2026-11-02)
 

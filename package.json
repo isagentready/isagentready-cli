@@ -19,6 +19,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "typecheck:models": "tsc -p tla/tsconfig.json",
+    "models": "node scripts/models.mjs",
     "prepublishOnly": "pnpm build",
     "release": "node scripts/release.mjs"
   },
@@ -55,6 +57,7 @@
   "devDependencies": {
     "@types/node": "^26.6.6",
     "@vitest/coverage-v8": "^5.1.0",
+    "tla": "0.0.25",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",

@@ -48,6 +48,25 @@ jobs:
         with:
           path: coverage
 
+  models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm typecheck:models
+
+      - run: pnpm models --jobs 4
+
   deploy-coverage:
     needs: test
     if: github.ref == 'refs/heads/main'

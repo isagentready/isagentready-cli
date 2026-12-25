@@ -8,6 +8,7 @@ Thanks for contributing.
 2. Run tests: `pnpm test`
 3. Run type checks: `pnpm typecheck`
 4. Build: `pnpm build`
+5. Check the TLA-ts models: `pnpm models` (see `tla/README.md`)
 
 ## Pull Requests
 
